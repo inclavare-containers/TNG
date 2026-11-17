@@ -266,37 +266,51 @@
 
 ### GPU 评定：`nvidia`
 
-不写该条目即完全不评 GPU。写了该条目，即评定验证器从证据携带的 GPU 材料推出的逐 GPU claims：身份、版本、CC 模式与度量，按下方字段比对。只透传原始 GPU 证明报告、未经逐 GPU 评定的证据会被拒绝；证据里没有的 GPU 过不了数量检查。因此该评定要求 attester 上行 GPU 证据；本来不采集 GPU 证据的部署会直接失败。
+省略 `nvidia` 条目会跳过逐卡评定。启用后，证明方必须上传 GPU 证据。验证器从中提取每张卡的身份、版本、机密计算模式和度量值。仅透传原始 GPU 证明报告无法通过评定。
+
+**最小配置**
+
+默认配置要求至少有一张 GPU。每张枚举到的 GPU 都必须启用机密计算模式并提供度量值。
+
+```json
+{"type": "nvidia", "value": {}}
+```
+
+**字段**
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
+| `allow_driver_versions` | string 列表 | `[]`（不设白名单） | 允许的驱动版本 |
+| `allow_uuids` | string 列表 | `[]`（不设白名单） | 允许的 GPU UUID |
+| `allow_vbios_versions` | string 列表 | `[]`（不设白名单） | 允许的 VBIOS 版本 |
+| `measurement_digest` | 96 位小写 hex 列表 | `[]`（不设白名单） | 允许的逐 GPU 度量摘要（对该卡全部 measurements 的 SHA-384） |
+| `min_count` | int | `1` | 至少枚举 N 张 GPU |
 | `require_cc_mode` | boolean | `true` | 每张被枚举的 GPU 必须报告已启用机密计算模式 |
 | `require_report` | boolean | `true` | 每张 GPU 必须带有经评定的证明度量 |
-| `min_count` | int | `1` | 至少枚举 N 张 GPU |
-| `allow_uuids` | string 列表 | `[]`（不设白名单） | 允许的 GPU UUID，如 `"GPU-3f9c2a1b-88d4-4e17-9c2a-71f0d5a4b6e8"` |
-| `allow_driver_versions` | string 列表 | `[]`（不设白名单） | 允许的驱动版本，如 `"570.148.05"` |
-| `allow_vbios_versions` | string 列表 | `[]`（不设白名单） | 允许的 VBIOS 版本，如 `"96.00.f4.00.07"` |
-| `measurement_digest` | 96 位小写 hex 列表 | `[]`（不设白名单） | 允许的逐 GPU 度量摘要（对该卡全部 measurements 的 SHA-384） |
 
-白名单字段按整串精确匹配；空列表即不设限。检查只覆盖驱动枚举到的 GPU；未被枚举的卡不在其范围内。
+**使用白名单限制设备和版本**
+
+每张 GPU 都必须满足所有非空白名单。每个字段只需精确匹配对应列表中的一个值。空列表不限制该字段。
+
+以下示例使用虚构值。部署前，请将 UUID、驱动版本、VBIOS 版本和度量摘要替换为受信任的参考值。
 
 ```json
 {
-    "type": "nvidia",
-    "value": {
-        "require_cc_mode": true,
-        "min_count": 1,
-        "allow_uuids": ["GPU-3f9c2a1b-88d4-4e17-9c2a-71f0d5a4b6e8"],
-        "allow_driver_versions": ["570.148.05"],
-        "allow_vbios_versions": ["96.00.f4.00.07"],
-        "measurement_digest": [
-            "7430ef5370b61ba48a61739b6ea4a038e6456924a0af6d3b757cbc4fe98b85a087ed4bca2df36543902377da0c673e8a"
-        ]
-    }
+  "type": "nvidia",
+  "value": {
+    "allow_uuids": ["GPU-example"],
+    "allow_driver_versions": ["example-driver"],
+    "allow_vbios_versions": ["example-vbios"],
+    "measurement_digest": ["137f887177d48f779b608a674bcb6d284671edfff04194dc41af8a0c8ea8ebbf0097e317c8aff3b8d63032a442ee9a13"],
+    "min_count": 1,
+    "require_cc_mode": true
+  }
 }
 ```
 
-**当前强度上限。** 该评定比对的是经评定的设备 claims。GPU 证明报告的签名、GPU 证书链、驱动 RIM 文件的密码学校验属验证器侧后续工作；补齐之前，评定反映的是验证器解析报告时记录的 claims，而非报告本体的真实性。
+**验证范围**
+
+评定只覆盖驱动枚举到的 GPU，无法发现未枚举的设备。策略检查验证器解析出的设备声明。验证器尚未对 GPU 证明报告签名、GPU 证书链和驱动 RIM 文件做密码学校验，因此策略通过不能证明报告本身真实。
 
 ### 透明日志：`transparency_log`
 

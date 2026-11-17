@@ -790,6 +790,10 @@ mod tests {
     use super::super::super::test_fixtures::{
         aael_event, manifest, rekor_entry_value, tdx_quote_input, transparency_entry, TDX_VENDOR_ID,
     };
+    use super::super::super::test_fixtures::{
+        evaluated_gpu_claim, raw_gpu_claim, tdx_gpu_input, tdx_input_full,
+        tdx_input_with_body as tdx_input,
+    };
     #[cfg(feature = "crypto-rustcrypto")]
     use super::super::test_harness::{
         render_modules_json as render, render_rekor, resolved_from_manifest,
@@ -1733,45 +1737,6 @@ mod tests {
         ch.to_string().repeat(64)
     }
 
-    /// A minimal TDX claims input (recognized non-debug quote) whose event log
-    /// contains the given events. `body_extra` keys are merged into the quote
-    /// body; the default `td_attributes` keeps the SEPT #VE bit 28 set and the
-    /// debug/perfmon bits clear, so it satisfies the strict `tdx {}` defaults.
-    fn tdx_input(body_extra: serde_json::Value, events: &[serde_json::Value]) -> String {
-        tdx_input_full(body_extra, serde_json::Value::Null, events)
-    }
-
-    /// [`tdx_input`] plus `tdx_extra` keys merged into the `tdx` object (e.g.
-    /// the flat `nvidia_gpu.0` claims).
-    fn tdx_input_full(
-        body_extra: serde_json::Value,
-        tdx_extra: serde_json::Value,
-        events: &[serde_json::Value],
-    ) -> String {
-        let mut body = json!({ "td_attributes": "0000001000000000" });
-        if let Some(map) = body_extra.as_object() {
-            for (k, v) in map {
-                body[k] = v.clone();
-            }
-        }
-        let mut tdx = json!({
-            "quote": {
-                "header": {
-                    "tee_type": "81000000",
-                    "vendor_id": "939a7233f79c4ca9940a0db3957f0607",
-                },
-                "body": body,
-            },
-            "uefi_event_logs": events,
-        });
-        if let Some(map) = tdx_extra.as_object() {
-            for (k, v) in map {
-                tdx[k] = v.clone();
-            }
-        }
-        json!({ "tdx": tdx }).to_string()
-    }
-
     #[tokio::test]
     async fn modules_ovmf_and_kernel_match_and_mismatch() {
         let ovmf = hex96('1');
@@ -2443,74 +2408,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn modules_nvidia_standard_appraisal_pass_and_skip_reject() {
-        let m = hex96('3');
-        let cfg = format!(
-            r#"[{{"type":"nvidia","value":{{"min_count":1,"allow_uuids":["GPU-x"],"measurement_digest":["{m}"]}}}}]"#
-        );
-        let event = json!({ "event": "ok" });
-        // Evaluated GPU claim (measurement present, no attestation_report).
-        let evaluated = tdx_input_full(
-            serde_json::Value::Null,
-            json!({ "nvidia_gpu.0": {
-            "uuid": "GPU-x", "name": "L20C", "driver_version": "570.148.05",
-            "vbios_version": "96.00.f4", "cc_enabled": true, "measurement": m
-        } }),
-            std::slice::from_ref(&event),
-        );
-        assert_eq!(
-            eval_modules(&cfg, &evaluated).await,
-            (2, 2, 2, 2),
-            "evaluated GPU claims affirm"
-        );
-
-        // Skip-mode raw passthrough: attestation_report + index present, no
-        // measurement -> the nvidia appraisal must reject hardware.
-        let raw = tdx_input_full(
-            serde_json::Value::Null,
-            json!({ "nvidia_gpu.0": {
-            "index": 0, "uuid": "GPU-x", "cc_enabled": true,
-            "attestation_report": "BASE64"
-        } }),
-            std::slice::from_ref(&event),
-        );
-        assert_eq!(
-            eval_modules(&cfg, &raw).await,
-            (2, 97, 2, 2),
-            "skip passthrough (raw attestation_report) must reject under the nvidia appraisal"
-        );
-
-        // No GPU claims at all -> min_count fail-closed.
-        let no_gpu = tdx_input(serde_json::Value::Null, &[json!({ "event": "ok" })]);
-        assert_eq!(
-            eval_modules(&cfg, &no_gpu).await,
-            (2, 97, 2, 2),
-            "nvidia with no GPU evidence rejects hardware (fail-closed)"
-        );
-
-        // Driver/VBIOS allow-lists gate the evaluated claims.
-        let cfg_pinned = r#"[{"type":"nvidia","value":{"min_count":1,"allow_driver_versions":["570.148.05"],"allow_vbios_versions":["96.00.f4"]}}]"#;
-        assert_eq!(
-            eval_modules(cfg_pinned, &evaluated).await,
-            (2, 2, 2, 2),
-            "pinned driver + vbios versions affirm"
-        );
-        let wrong_driver = tdx_input_full(
-            serde_json::Value::Null,
-            json!({ "nvidia_gpu.0": {
-            "uuid": "GPU-x", "name": "L20C", "driver_version": "999.0.0",
-            "vbios_version": "96.00.f4", "cc_enabled": true, "measurement": m
-        } }),
-            std::slice::from_ref(&event),
-        );
-        assert_eq!(
-            eval_modules(cfg_pinned, &wrong_driver).await,
-            (2, 97, 2, 2),
-            "driver version outside the allow-list must reject hardware"
-        );
-    }
-
-    #[tokio::test]
     async fn modules_multi_group_or_binds_across_entries() {
         // Two baselines: (ovmf=A, kernel=Ka) and (ovmf=B, kernel=Kb).
         let (a, b) = (hex96('1'), hex96('2'));
@@ -2579,6 +2476,58 @@ mod tests {
             (97, 2, 2, 2),
             "a failing measurement leaves the recognized hardware affirming"
         );
+    }
+
+    #[tokio::test]
+    async fn modules_nvidia_standard_appraisal_pass_and_skip_reject() {
+        let m = hex96('3');
+        let cfg = format!(
+            r#"[{{"type":"nvidia","value":{{"min_count":1,"allow_uuids":["GPU-x"],"measurement_digest":["{m}"]}}}}]"#
+        );
+        let evaluated = tdx_gpu_input(evaluated_gpu_claim(&m));
+        assert_eq!(
+            eval_modules(&cfg, &evaluated).await,
+            (2, 2, 2, 2),
+            "evaluated GPU claims affirm"
+        );
+
+        let raw = tdx_gpu_input(raw_gpu_claim());
+        assert_eq!(
+            eval_modules(&cfg, &raw).await,
+            (2, 97, 2, 2),
+            "skip passthrough (raw attestation_report) must reject under the nvidia appraisal"
+        );
+
+        // No GPU claims at all -> min_count fail-closed.
+        let no_gpu = tdx_input(serde_json::Value::Null, &[json!({ "event": "ok" })]);
+        assert_eq!(
+            eval_modules(&cfg, &no_gpu).await,
+            (2, 97, 2, 2),
+            "nvidia with no GPU evidence rejects hardware (fail-closed)"
+        );
+    }
+
+    #[tokio::test]
+    async fn modules_nvidia_checks_driver_and_vbios_independently() {
+        let cfg = r#"[{"type":"nvidia","value":{"allow_driver_versions":["test-driver"],"allow_vbios_versions":["test-vbios"]}}]"#;
+        let claim = evaluated_gpu_claim(&hex96('3'));
+        assert_eq!(
+            eval_modules(cfg, &tdx_gpu_input(claim.clone())).await,
+            (2, 2, 2, 2),
+            "pinned driver and VBIOS versions affirm"
+        );
+        for (field, mismatch) in [
+            ("driver_version", "other-driver"),
+            ("vbios_version", "other-vbios"),
+        ] {
+            let mut changed = claim.clone();
+            changed[field] = json!(mismatch);
+            assert_eq!(
+                eval_modules(cfg, &tdx_gpu_input(changed)).await,
+                (2, 97, 2, 2),
+                "{field} outside the allow-list must reject hardware"
+            );
+        }
     }
 
     #[tokio::test]

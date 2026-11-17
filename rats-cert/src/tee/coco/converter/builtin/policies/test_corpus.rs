@@ -13,10 +13,10 @@
 
 use super::super::test_fixtures::{
     aael_event, artifact_entry_value, cmaas_tdx_input, cmaas_transparency_tuple,
-    gpu_attestation_event, hex64, hex96, load_model_event, manifest, pai_tdx_input,
-    rekor_entries_body, rekor_entry_value, resolve_response_body, rootfs_event, sha384_digests,
-    td_payload_event, tdx_input, tdx_input_full, tdx_input_with_body, transparency_entry,
-    uki_event, ALIBABA_CLOUD_CMAAS_PUBLISHER_KEY_PEM, TDX_VENDOR_ID,
+    evaluated_gpu_claim, gpu_attestation_event, hex64, hex96, load_model_event, manifest,
+    pai_tdx_input, raw_gpu_claim, rekor_entries_body, rekor_entry_value, resolve_response_body,
+    rootfs_event, sha384_digests, td_payload_event, tdx_gpu_input, tdx_input, tdx_input_with_body,
+    transparency_entry, uki_event, ALIBABA_CLOUD_CMAAS_PUBLISHER_KEY_PEM, TDX_VENDOR_ID,
 };
 use super::test_harness::{eval_policy_vector, render_modules_json, resolved_from_manifest};
 use serde_json::{json, Value};
@@ -130,20 +130,6 @@ fn cases() -> Vec<Case> {
     });
 
     let ok_event = json!({"event": "ok"});
-    let nvidia_claims = json!({
-        "nvidia_gpu.0": {
-            "uuid": "GPU-x", "name": "L20C", "driver_version": "570.148.05",
-            "vbios_version": "96.00.f4", "cc_enabled": true,
-            "measurement": nvidia_measurement,
-        }
-    });
-    let nvidia_raw_skip = json!({
-        "nvidia_gpu.0": {
-            "index": 0, "uuid": "GPU-x", "cc_enabled": true,
-            "attestation_report": "BASE64",
-        }
-    });
-
     let image_entry = |published: &[&str], log_index: i64| rekor_entry_value(published, log_index);
     let rekor = |entry: Value, manifest: Value, payload_hash_override: Option<&'static str>| {
         PolicySpec::Rekor {
@@ -369,34 +355,6 @@ fn cases() -> Vec<Case> {
             expected: (2, 97, 2, 2),
         },
         Case {
-            name: "modules/nvidia-evaluated",
-            policy: PolicySpec::Modules(json!([entry(
-                "nvidia",
-                json!({"min_count": 1, "allow_uuids": ["GPU-x"],
-                       "measurement_digest": [nvidia_measurement]})
-            )])),
-            input: input_of(tdx_input_full(
-                Value::Null,
-                nvidia_claims,
-                std::slice::from_ref(&ok_event),
-            )),
-            expected: AFFIRM,
-        },
-        Case {
-            name: "modules/nvidia-raw-skip",
-            policy: PolicySpec::Modules(json!([entry(
-                "nvidia",
-                json!({"min_count": 1, "allow_uuids": ["GPU-x"],
-                       "measurement_digest": [nvidia_measurement]})
-            )])),
-            input: input_of(tdx_input_full(
-                Value::Null,
-                nvidia_raw_skip,
-                std::slice::from_ref(&ok_event),
-            )),
-            expected: (2, 97, 2, 2),
-        },
-        Case {
             name: "modules/dimensions-independent",
             policy: PolicySpec::Modules(json!([
                 [entry("tdx", json!({}))],
@@ -426,6 +384,26 @@ fn cases() -> Vec<Case> {
             ])),
             input: input_of(tdx_input(&[])),
             expected: (97, 2, 2, 2),
+        },
+        Case {
+            name: "modules/nvidia-evaluated",
+            policy: PolicySpec::Modules(json!([entry(
+                "nvidia",
+                json!({"min_count": 1, "allow_uuids": ["GPU-x"],
+                       "measurement_digest": [nvidia_measurement]})
+            )])),
+            input: input_of(tdx_gpu_input(evaluated_gpu_claim(nvidia_measurement))),
+            expected: AFFIRM,
+        },
+        Case {
+            name: "modules/nvidia-raw-skip",
+            policy: PolicySpec::Modules(json!([entry(
+                "nvidia",
+                json!({"min_count": 1, "allow_uuids": ["GPU-x"],
+                       "measurement_digest": [nvidia_measurement]})
+            )])),
+            input: input_of(tdx_gpu_input(raw_gpu_claim())),
+            expected: (2, 97, 2, 2),
         },
         // --- transparency_log: rekor-v1 primary ---------------------------
         Case {

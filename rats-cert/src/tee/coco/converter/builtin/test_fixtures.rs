@@ -384,3 +384,32 @@ pub(crate) fn artifact_entry_value(
     }
     value
 }
+
+pub(crate) fn evaluated_gpu_claim(measurement: &str) -> Value {
+    json!({
+        "uuid": "GPU-x",
+        "name": "Test GPU",
+        "driver_version": "test-driver",
+        "vbios_version": "test-vbios",
+        "cc_enabled": true,
+        "measurement": measurement,
+    })
+}
+
+/// Skip mode passes through the report without an evaluated measurement.
+pub(crate) fn raw_gpu_claim() -> Value {
+    json!({
+        "index": 0,
+        "uuid": "GPU-x",
+        "cc_enabled": true,
+        "attestation_report": "BASE64",
+    })
+}
+
+pub(crate) fn tdx_gpu_input(claim: Value) -> String {
+    tdx_input_full(
+        Value::Null,
+        json!({ "nvidia_gpu.0": claim }),
+        &[json!({ "event": "ok" })],
+    )
+}

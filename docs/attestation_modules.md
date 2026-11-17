@@ -266,37 +266,51 @@ To appraise per-GPU device claims instead of the guest-reported codes, use `nvid
 
 ### GPU appraisal: `nvidia`
 
-Omitting the entry skips GPU appraisal entirely. Present, the entry appraises the per-GPU claims the verifier derives from GPU evidence carried in the attestation: identity, versions, CC mode, and measurement, checked against the fields below. Evidence that only passes the raw GPU attestation report through without per-GPU evaluation is rejected, and GPUs absent from the evidence fail the count checks. Appraisal therefore requires the attester to upload GPU evidence; a deployment that collects none fails the entry.
+Omit `nvidia` to skip per-GPU appraisal. When you include it, the attester must upload GPU evidence. The verifier extracts each GPU’s identity, versions, confidential computing mode, and measurement. Passing through a raw GPU attestation report alone fails appraisal.
+
+**Minimal configuration**
+
+The defaults require at least one GPU. Every enumerated GPU must have confidential computing enabled and provide a measurement.
+
+```json
+{"type": "nvidia", "value": {}}
+```
+
+**Fields**
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
+| `allow_driver_versions` | list of strings | `[]` (no whitelist) | allowed driver versions |
+| `allow_uuids` | list of strings | `[]` (no whitelist) | allowed GPU UUIDs |
+| `allow_vbios_versions` | list of strings | `[]` (no whitelist) | allowed VBIOS versions |
+| `measurement_digest` | list of 96-char lowercase hex | `[]` (no whitelist) | allowed per-GPU measurement digests, SHA-384 over each GPU's measurements |
+| `min_count` | int | `1` | at least N GPUs must be enumerated |
 | `require_cc_mode` | boolean | `true` | every enumerated GPU must report confidential-computing mode enabled |
 | `require_report` | boolean | `true` | every GPU must carry an appraised attestation measurement |
-| `min_count` | int | `1` | at least N GPUs must be enumerated |
-| `allow_uuids` | list of strings | `[]` (no whitelist) | allowed GPU UUIDs, e.g. `"GPU-3f9c2a1b-88d4-4e17-9c2a-71f0d5a4b6e8"` |
-| `allow_driver_versions` | list of strings | `[]` (no whitelist) | allowed driver versions, e.g. `"570.148.05"` |
-| `allow_vbios_versions` | list of strings | `[]` (no whitelist) | allowed VBIOS versions, e.g. `"96.00.f4.00.07"` |
-| `measurement_digest` | list of 96-char lowercase hex | `[]` (no whitelist) | allowed per-GPU measurement digests, SHA-384 over each GPU's measurements |
 
-The whitelist fields compare exact strings; an empty list means no restriction. The checks cover only the GPUs the driver enumerates; a GPU hidden from enumeration escapes them.
+**Restrict devices and versions with allowlists**
+
+Each GPU must satisfy every nonempty allowlist. Each field must exactly match one value in its list. An empty list leaves that field unrestricted.
+
+This example uses synthetic values. Before deployment, replace the UUID, driver version, VBIOS version, and measurement digest with trusted reference values.
 
 ```json
 {
-    "type": "nvidia",
-    "value": {
-        "require_cc_mode": true,
-        "min_count": 1,
-        "allow_uuids": ["GPU-3f9c2a1b-88d4-4e17-9c2a-71f0d5a4b6e8"],
-        "allow_driver_versions": ["570.148.05"],
-        "allow_vbios_versions": ["96.00.f4.00.07"],
-        "measurement_digest": [
-            "7430ef5370b61ba48a61739b6ea4a038e6456924a0af6d3b757cbc4fe98b85a087ed4bca2df36543902377da0c673e8a"
-        ]
-    }
+  "type": "nvidia",
+  "value": {
+    "allow_uuids": ["GPU-example"],
+    "allow_driver_versions": ["example-driver"],
+    "allow_vbios_versions": ["example-vbios"],
+    "measurement_digest": ["137f887177d48f779b608a674bcb6d284671edfff04194dc41af8a0c8ea8ebbf0097e317c8aff3b8d63032a442ee9a13"],
+    "min_count": 1,
+    "require_cc_mode": true
+  }
 }
 ```
 
-**Current strength limit.** The appraisal compares the appraised device claims. Cryptographic verification of the GPU attestation report's signature, the GPU certificate chain, and the driver RIM file is verifier-side follow-up work; until it lands, appraisal reflects the claims recorded when the verifier parses the report, not the report's own authenticity.
+**Verification limits**
+
+Appraisal covers only GPUs that the driver enumerates. The policy checks the device claims parsed by the verifier. The verifier does not yet cryptographically verify the GPU report signature, the GPU certificate chain, or the driver RIM file. Passing the policy therefore does not establish the report’s authenticity.
 
 ### Transparency log: `transparency_log`
 
