@@ -569,7 +569,7 @@ checksum = "21e4227379beff4205943696e6c3e0cd809bacdf3f0edd6e3dd153e2269571a4"
 [[package]]
 name = "attestation-service"
 version = "0.1.0"
-source = "git+https://github.com/openanolis/trustee/?rev=0215708b020f6e668c37ffedb510603f38b87dfb#0215708b020f6e668c37ffedb510603f38b87dfb"
+source = "git+https://github.com/openanolis/trustee/?rev=836c6122f351379cea80ff967a4370726e44965b#836c6122f351379cea80ff967a4370726e44965b"
 dependencies = [
  "aes-gcm",
  "aes-kw",
@@ -1460,6 +1460,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 
 [[package]]
+name = "const-oid"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
 name = "const_fn"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1494,9 +1500,9 @@ checksum = "7c74b8349d32d297c9134b8c88677813a227df8f779daa29bfc29c183fe3dca6"
 
 [[package]]
 name = "convert_case"
-version = "0.7.1"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb402b8d4c85569410425650ce3eddc7d698ed96d39a73f941b08fb63082f1e7"
+checksum = "633458d4ef8c78b72454de2d54fd6ab2e60f9e02be22f3c6104cdc8a4e0fceb9"
 dependencies = [
  "unicode-segmentation",
 ]
@@ -1876,24 +1882,24 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "dcap-qvl"
-version = "0.4.1"
-source = "git+https://github.com/inclavare-containers/dcap-qvl?rev=d8a260d8c87619cce607f24d16d8bd474b458592#d8a260d8c87619cce607f24d16d8bd474b458592"
+version = "0.7.1"
+source = "git+https://github.com/inclavare-containers/dcap-qvl?rev=b7c1d3b8cb9479ae3c82d58da3924ea1b1065680#b7c1d3b8cb9479ae3c82d58da3924ea1b1065680"
 dependencies = [
  "anyhow",
  "asn1_der",
- "base64 0.22.1",
+ "base64 0.23.1",
  "borsh",
  "byteorder",
  "chrono",
- "const-oid",
+ "const-oid 0.10.3",
  "dcap-qvl-webpki",
- "der",
- "derive_more 2.0.1",
+ "der 0.8.3",
+ "derive_more 2.1.1",
  "futures",
  "hex",
  "log",
  "parity-scale-codec",
- "pem",
+ "pem 4.0.0",
  "reqwest 0.13.5",
  "ring",
  "rustls-pki-types",
@@ -1903,17 +1909,16 @@ dependencies = [
  "serde_json",
  "tracing",
  "urlencoding",
- "x509-cert",
+ "x509-cert 0.3.1",
 ]
 
 [[package]]
 name = "dcap-qvl-webpki"
-version = "0.103.4+dcap.1"
+version = "0.103.15+dcap.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0af040afe66c4f26ca05f308482d98bd75a35a80a227d877c2e28c9947a9fa6"
+checksum = "0e8f2341b6a0f80654c55d0753d420aa306c97b5234c3a47f7e4ccfb6a695b2e"
 dependencies = [
  "ring",
- "rsa",
  "rustls-pki-types",
  "untrusted 0.9.0",
 ]
@@ -1973,10 +1978,22 @@ version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
 dependencies = [
- "const-oid",
- "der_derive",
+ "const-oid 0.9.6",
+ "der_derive 0.7.3",
  "flagset",
  "pem-rfc7468",
+ "zeroize",
+]
+
+[[package]]
+name = "der"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
+dependencies = [
+ "const-oid 0.10.3",
+ "der_derive 0.8.0",
+ "flagset",
  "zeroize",
 ]
 
@@ -1999,6 +2016,17 @@ name = "der_derive"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8034092389675178f570469e6c3b0465d3d30b4505c294a6550db47f3c17ad18"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "der_derive"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59600e2c2d636fde9b65e99cc6445ac770c63d3628195ff39932b8d6d7409903"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2089,11 +2117,11 @@ dependencies = [
 
 [[package]]
 name = "derive_more"
-version = "2.0.1"
+version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "093242cf7570c207c83073cf82f79706fe7b8317e98620a47d5be7c3d8497678"
+checksum = "d751e9e49156b02b44f9c1815bcb94b984cdcc4396ecc32521c739452808b134"
 dependencies = [
- "derive_more-impl 2.0.1",
+ "derive_more-impl 2.1.1",
 ]
 
 [[package]]
@@ -2109,13 +2137,14 @@ dependencies = [
 
 [[package]]
 name = "derive_more-impl"
-version = "2.0.1"
+version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bda628edc44c4bb645fbe0f758797143e4e07926f7ebf4e9bdfbd3d2ce621df3"
+checksum = "799a97264921d8623a957f6c3b9011f3b5492f557bbb7a5a19b7fa6d06ba8dcb"
 dependencies = [
  "convert_case",
  "proc-macro2",
  "quote",
+ "rustc_version",
  "syn 2.0.119",
  "unicode-xid",
 ]
@@ -2152,7 +2181,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
- "const-oid",
+ "const-oid 0.9.6",
  "crypto-common 0.1.7",
  "subtle",
 ]
@@ -2281,12 +2310,12 @@ version = "0.16.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee27f32b5c5292967d2d4a9d7f1e0b0aed2c15daded5a60300e4abb9d8020bca"
 dependencies = [
- "der",
+ "der 0.7.10",
  "digest",
  "elliptic-curve",
  "rfc6979",
  "signature",
- "spki",
+ "spki 0.7.3",
 ]
 
 [[package]]
@@ -2465,7 +2494,7 @@ dependencies = [
 [[package]]
 name = "eventlog"
 version = "0.1.0"
-source = "git+https://github.com/openanolis/trustee/?rev=0215708b020f6e668c37ffedb510603f38b87dfb#0215708b020f6e668c37ffedb510603f38b87dfb"
+source = "git+https://github.com/openanolis/trustee/?rev=836c6122f351379cea80ff967a4370726e44965b#836c6122f351379cea80ff967a4370726e44965b"
 dependencies = [
  "anyhow",
  "base64 0.21.7",
@@ -3427,7 +3456,7 @@ checksum = "a3167bab2293d34580eaee563441b6ce0a31994ff0af6da2225cc372d83930ea"
 dependencies = [
  "bytes",
  "cheap-clone",
- "derive_more 2.0.1",
+ "derive_more 2.1.1",
  "either",
  "idna",
  "memchr",
@@ -4208,7 +4237,7 @@ dependencies = [
  "js-sys",
  "p256",
  "p384",
- "pem",
+ "pem 3.0.6",
  "rand 0.8.8",
  "rsa",
  "serde",
@@ -4236,7 +4265,7 @@ dependencies = [
 [[package]]
 name = "key-value-storage"
 version = "0.1.0"
-source = "git+https://github.com/openanolis/trustee/?rev=0215708b020f6e668c37ffedb510603f38b87dfb#0215708b020f6e668c37ffedb510603f38b87dfb"
+source = "git+https://github.com/openanolis/trustee/?rev=836c6122f351379cea80ff967a4370726e44965b#836c6122f351379cea80ff967a4370726e44965b"
 dependencies = [
  "async-trait",
  "derivative",
@@ -4472,7 +4501,7 @@ dependencies = [
  "byteorder",
  "bytes",
  "cbc 0.1.2",
- "derive_more 2.0.1",
+ "derive_more 2.1.1",
  "either",
  "futures",
  "getrandom 0.4.3",
@@ -4546,7 +4575,7 @@ dependencies = [
  "bytes",
  "cbc 0.2.1",
  "cfg-if",
- "derive_more 2.0.1",
+ "derive_more 2.1.1",
  "either",
  "futures-channel",
  "futures-util",
@@ -5095,7 +5124,7 @@ dependencies = [
  "hkdf",
  "hpke",
  "log",
- "pem",
+ "pem 3.0.6",
  "pin-project",
  "pkcs8",
  "rand 0.9.5",
@@ -5332,28 +5361,30 @@ dependencies = [
 
 [[package]]
 name = "parity-scale-codec"
-version = "3.6.12"
+version = "3.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "306800abfa29c7f16596b5970a588435e3d5b3149683d00c12b699cc19f895ee"
+checksum = "2a15486ac3b3e700d322ae8528a4f2da4e15f21e4db68ecc2ad7b7978eeba432"
 dependencies = [
  "arrayvec",
  "bitvec",
  "byte-slice-cast",
+ "const_format",
  "impl-trait-for-tuples",
  "parity-scale-codec-derive",
+ "rustversion",
  "serde",
 ]
 
 [[package]]
 name = "parity-scale-codec-derive"
-version = "3.6.12"
+version = "3.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d830939c76d294956402033aee57a6da7b438f2294eb94864c37b0569053a42c"
+checksum = "21235ed2021b62c17968d8504a222be274eef05c4fcbed33c3fc19327f928b12"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
  "quote",
- "syn 1.0.109",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -5459,6 +5490,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d30c53c26bc5b31a98cd02d20f25a7c8567146caf63ed593a9d87b2775291be"
 dependencies = [
  "base64 0.22.1",
+ "serde_core",
+]
+
+[[package]]
+name = "pem"
+version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d354a98a3d1251555de99e8fdd8afda05573c31b82f59063a7b0a29b5527f120"
+dependencies = [
+ "base64 0.23.1",
  "serde_core",
 ]
 
@@ -5674,9 +5715,9 @@ version = "0.7.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c8ffb9f10fa047879315e6625af03c164b16962a5368d724ed16323b68ace47f"
 dependencies = [
- "der",
+ "der 0.7.10",
  "pkcs8",
- "spki",
+ "spki 0.7.3",
 ]
 
 [[package]]
@@ -5685,8 +5726,8 @@ version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f950b2377845cebe5cf8b5165cb3cc1a5e0fa5cfa3e1f7f55707d8fd82e0a7b7"
 dependencies = [
- "der",
- "spki",
+ "der 0.7.10",
+ "spki 0.7.3",
 ]
 
 [[package]]
@@ -6132,15 +6173,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quick-xml"
-version = "0.41.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1"
-dependencies = [
- "memchr",
-]
-
-[[package]]
 name = "quinn"
 version = "0.11.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6383,7 +6415,7 @@ dependencies = [
  "canon-json",
  "cfg_aliases",
  "ciborium",
- "const-oid",
+ "const-oid 0.9.6",
  "ctor",
  "dcap-qvl",
  "eventlog",
@@ -6439,7 +6471,7 @@ dependencies = [
  "web-sys",
  "web-time",
  "wiremock",
- "x509-cert",
+ "x509-cert 0.2.5",
  "zeroize",
 ]
 
@@ -6469,7 +6501,7 @@ version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75e669e5202259b5314d1ea5397316ad400819437857b90861765f24c4cf80a2"
 dependencies = [
- "pem",
+ "pem 3.0.6",
  "ring",
  "rustls-pki-types",
  "time",
@@ -6538,7 +6570,7 @@ dependencies = [
 [[package]]
 name = "reference-value-provider-service"
 version = "0.1.0"
-source = "git+https://github.com/openanolis/trustee/?rev=0215708b020f6e668c37ffedb510603f38b87dfb#0215708b020f6e668c37ffedb510603f38b87dfb"
+source = "git+https://github.com/openanolis/trustee/?rev=836c6122f351379cea80ff967a4370726e44965b#836c6122f351379cea80ff967a4370726e44965b"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6827,7 +6859,7 @@ version = "0.9.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8573f03f5883dcaebdfcf4725caa1ecb9c15b2ef50c43a07b816e06799bb12d"
 dependencies = [
- "const-oid",
+ "const-oid 0.9.6",
  "digest",
  "num-bigint-dig",
  "num-integer",
@@ -6837,7 +6869,7 @@ dependencies = [
  "rand_core 0.6.4",
  "sha2",
  "signature",
- "spki",
+ "spki 0.7.3",
  "subtle",
  "zeroize",
 ]
@@ -7179,7 +7211,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3e97a565f76233a6003f9f5c54be1d9c5bdfa3eccfb189469f11ec4901c47dc"
 dependencies = [
  "base16ct",
- "der",
+ "der 0.7.10",
  "generic-array 0.14.7",
  "pkcs8",
  "subtle",
@@ -7421,7 +7453,7 @@ dependencies = [
  "bitflags 2.13.2",
  "byteorder",
  "crossbeam-queue",
- "derive_more 2.0.1",
+ "derive_more 2.1.1",
  "either",
  "futures",
  "humantime-serde",
@@ -7772,7 +7804,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d91ed6c858b01f942cd56b37a94b3e0a1798290327d1236e4d9cf4eaca44d29d"
 dependencies = [
  "base64ct",
- "der",
+ "der 0.7.10",
+]
+
+[[package]]
+name = "spki"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
+dependencies = [
+ "base64ct",
+ "der 0.8.3",
 ]
 
 [[package]]
@@ -8305,7 +8347,7 @@ dependencies = [
  "which 7.0.3",
  "ws_stream_tungstenite",
  "ws_stream_wasm",
- "x509-cert",
+ "x509-cert 0.2.5",
 ]
 
 [[package]]
@@ -9249,7 +9291,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "verifier"
 version = "0.1.0"
-source = "git+https://github.com/openanolis/trustee/?rev=0215708b020f6e668c37ffedb510603f38b87dfb#0215708b020f6e668c37ffedb510603f38b87dfb"
+source = "git+https://github.com/openanolis/trustee/?rev=836c6122f351379cea80ff967a4370726e44965b#836c6122f351379cea80ff967a4370726e44965b"
 dependencies = [
  "anyhow",
  "asn1-rs",
@@ -9265,17 +9307,15 @@ dependencies = [
  "dcap-qvl",
  "eventlog",
  "eventlog-rs",
- "futures",
  "getrandom 0.2.17",
  "hex",
  "intel-tee-quote-verification-rs",
  "jsonwebkey",
+ "jsonwebtoken",
  "kbs-types",
  "log",
  "openssl",
  "openssl-sys",
- "quick-xml",
- "regex",
  "reqwest 0.13.5",
  "scroll 0.11.0",
  "serde",
@@ -9287,6 +9327,7 @@ dependencies = [
  "shadow-rs 0.19.0",
  "sm3",
  "strum 0.25.0",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tonic-build 0.12.3",
@@ -9956,12 +9997,23 @@ version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1301e935010a701ae5f8655edc0ad17c44bad3ac5ce8c39185f75453b720ae94"
 dependencies = [
- "const-oid",
- "der",
+ "const-oid 0.9.6",
+ "der 0.7.10",
  "sha1",
  "signature",
- "spki",
+ "spki 0.7.3",
  "tls_codec",
+]
+
+[[package]]
+name = "x509-cert"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9f58ad685a2945c7c063f5d69b5c27105d75bb85c740380d8fc64e79a098417"
+dependencies = [
+ "const-oid 0.10.3",
+ "der 0.8.3",
+ "spki 0.8.1",
 ]
 
 [[package]]
