@@ -53,7 +53,7 @@ tracing = {workspace = true}
 ttrpc = {workspace = true, optional = true}
 x509-cert = {workspace = true, optional = true}
 # dcap-qvl: QuoteCollateralV3 type + CollateralClient for attest-side tdx-carry-collateral fetch.
-dcap-qvl = {git = "https://github.com/inclavare-containers/dcap-qvl", rev = "d8a260d8c87619cce607f24d16d8bd474b458592", default-features = false, features = ["std", "ring", "default-x509", "report"], optional = true}
+dcap-qvl = {git = "https://github.com/inclavare-containers/dcap-qvl", rev = "b7c1d3b8cb9479ae3c82d58da3924ea1b1065680", default-features = false, features = ["std", "ring", "default-x509", "report"], optional = true}
 zeroize = {workspace = true}
 
 [target.'cfg(not(all(target_arch = "wasm32", target_vendor = "unknown", target_os = "unknown")))'.dependencies]
@@ -169,7 +169,7 @@ ctor = {workspace = true}
 # rules read. Dev-only: the real-evidence tdx.kernel test parses the real PAI
 # fixture (`tdx_CCEL_data_pai`) through the same crate the attestation-service
 # TDX verifier uses, so the test exercises the exact production parser.
-eventlog = {git = "https://github.com/openanolis/trustee/", rev = "0215708b020f6e668c37ffedb510603f38b87dfb"}
+eventlog = {git = "https://github.com/openanolis/trustee/", rev = "836c6122f351379cea80ff967a4370726e44965b"}
 rayon = {workspace = true}
 rsa = {workspace = true}
 rstest = {workspace = true}
