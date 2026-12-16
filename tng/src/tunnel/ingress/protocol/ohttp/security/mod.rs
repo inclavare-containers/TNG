@@ -556,7 +556,10 @@ mod tests {
     fn build_client_with_valid_ca_bundle_succeeds() -> Result<()> {
         // A self-signed CA cert (PEM). `from_pem_bundle` parses it; adding it as
         // a root must not error.
-        const CA_PEM: &[u8] = include_bytes!("tls_test_ca.pem");
+        const CA_PEM: &[u8] = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/ohttp_tls/ca.pem"
+        ));
         let dir = tempfile::tempdir()?;
         let ca_path = dir.path().join("ca.pem");
         std::fs::write(&ca_path, CA_PEM)?;

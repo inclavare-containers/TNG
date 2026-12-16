@@ -407,7 +407,6 @@ pub struct OHttpArgs {
     /// and preserving the direct TCP peer IP for `forward_client_ip`.
     ///
     /// Non-wasm only.
-    #[cfg(not(wasm))]
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tls: Option<OHttpTlsArgs>,
@@ -415,7 +414,6 @@ pub struct OHttpArgs {
 
 /// Server certificate and private key paths for native TLS termination on
 /// the egress OHTTP listener.
-#[cfg(not(wasm))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct OHttpTlsArgs {
@@ -1041,7 +1039,6 @@ mod forward_client_ip_tests {
         assert!(!args.forward_client_ip);
     }
 
-    #[cfg(not(wasm))]
     #[test]
     fn ohttp_tls_defaults_none_and_skips_serialization() -> anyhow::Result<()> {
         let args: OHttpArgs = serde_json::from_str("{}")?;
@@ -1051,7 +1048,6 @@ mod forward_client_ip_tests {
         Ok(())
     }
 
-    #[cfg(not(wasm))]
     #[test]
     fn ohttp_tls_round_trip() -> anyhow::Result<()> {
         use crate::config::egress::OHttpTlsArgs;
@@ -1077,7 +1073,6 @@ mod forward_client_ip_tests {
         Ok(())
     }
 
-    #[cfg(not(wasm))]
     #[test]
     fn ohttp_tls_missing_or_unknown_fields_rejected() {
         let missing_key: Result<OHttpArgs, _> =
@@ -1088,9 +1083,8 @@ mod forward_client_ip_tests {
             serde_json::from_str(r#"{"tls": {"key_file": "/etc/tng/egress.key"}}"#);
         assert!(missing_cert.is_err());
 
-        let unknown_field: Result<OHttpArgs, _> = serde_json::from_str(
-            r#"{"tls": {"cert_file": "/a", "key_file": "/b", "typo": true}}"#,
-        );
+        let unknown_field: Result<OHttpArgs, _> =
+            serde_json::from_str(r#"{"tls": {"cert_file": "/a", "key_file": "/b", "typo": true}}"#);
         assert!(unknown_field.is_err());
     }
 }

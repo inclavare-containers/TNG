@@ -1197,7 +1197,7 @@ Corresponding to Ingress, enable OHTTP in `add_egress` by specifying the `ohttp`
 | `key` | [KeyConfig](#key-management) | None | Key management configuration (see [Key Management](#key-management) below) |
 | `forward_client_ip` | bool | `true` | When `true`, the egress injects `X-Real-IP` (set to the direct TCP peer) and `X-Forwarded-For` (append the direct peer) into the decrypted inner request before forwarding upstream. The direct peer is whoever delivered the OHTTP POST, which in the relay topology is the relay, not the real client. Set `false` to disable. |
 | `aead_suites` | array [string] | `["aes128_gcm", "aes256_gcm", "chacha20_poly1305"]` | HPKE AEAD suites to advertise and accept. See `aead_suites` below. |
-| `tls` | object | None | Optional native TLS listener configuration (`cert_file`, `key_file`) for terminating TLS directly on the egress OHTTP server. |
+| `tls` | object | — | Optional native TLS listener configuration (`cert_file`, `key_file`) for terminating TLS directly on the egress OHTTP server. See `tls` below. |
 
 > [!NOTE]
 > `allow_non_tng_traffic_regexes` is deprecated since 2.2.4; use `direct_forward` instead.
@@ -1290,6 +1290,8 @@ Roll out a restrictive policy after upgrading the egress and the expected client
 #### `tls` (optional, object)
 
 Configures native TLS termination on the egress OHTTP listener using a PEM-encoded server certificate chain and matching private key. Terminating TLS directly in TNG removes the need for an intermediate TLS-terminating proxy (such as nginx) and preserves the direct TCP peer IP for `forward_client_ip`.
+
+While `tls` is set, the egress OHTTP listener accepts TLS connections only. Plain HTTP connections to this listener, including plain-HTTP `direct_forward` requests, fail the TLS handshake; HTTPS requests are matched against `direct_forward` after TLS termination. Configure the connecting TNG ingress with `ohttp.tls: true`; when the server certificate is signed by a private CA, add that CA to the ingress's `ohttp.tls_ca_certs`. TNG loads and validates the certificate chain and private key at startup, and startup fails if either file is missing, unreadable, empty, or the key does not match the certificate.
 
 | Field | Type | Required | Description |
 |---|---|---|---|

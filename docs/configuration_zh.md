@@ -1186,7 +1186,7 @@ OHTTP 加密后的 HTTP 请求遵循以下规则，以便与 L7 负载均衡器�
 | `key` | [KeyConfig](#密钥管理) | 无 | 密钥管理配置（见下方 [密钥管理](#密钥管理)） |
 | `forward_client_ip` | bool | `true` | 为 `true` 时，egress 在转发解密后的内层请求给上游前，注入 `X-Real-IP`（设为直连 TCP 对端）与 `X-Forwarded-For`（追加直连对端）。直连对端是投递 OHTTP POST 的一方，在 relay 拓扑里即 relay，而非真实客户端。设为 `false` 关闭。 |
 | `aead_suites` | array [string] | `["aes128_gcm", "aes256_gcm", "chacha20_poly1305"]` | 广告并接受的 HPKE AEAD 套件。详见下文 `aead_suites`。 |
-| `tls` | object | 无 | 可选的原生 TLS 监听配置（`cert_file`、`key_file`），用于在 egress OHTTP 服务端直接终结 TLS。 |
+| `tls` | object | — | 可选的原生 TLS 监听配置（`cert_file`、`key_file`），用于在 egress OHTTP 监听端直接终结 TLS。详见下文 `tls`。 |
 
 > [!NOTE]
 > `allow_non_tng_traffic_regexes` 在 2.2.4+ 已弃用，请使用 `direct_forward` 替代。
@@ -1274,6 +1274,8 @@ OHTTP 加密后的 HTTP 请求遵循以下规则，以便与 L7 负载均衡器�
 #### `tls`（可选，object）
 
 为 egress OHTTP 监听端配置原生 TLS 终结，使用 PEM 编码的服务端证书链与匹配的私钥文件。由 TNG 直接终结 TLS 后无需在前方部署 nginx 等 TLS 代理，从而为 `forward_client_ip` 保留直连对端（如 relay）的真实 TCP IP。
+
+启用 `tls` 后，egress OHTTP 监听端只接受 TLS 连接。发往该监听端的明文 HTTP 连接（包括明文 HTTP 的 `direct_forward` 请求）会在 TLS 握手阶段失败；HTTPS 请求在 TLS 终结之后才按 `direct_forward` 规则匹配。连接该 egress 的 TNG ingress 需要配置 `ohttp.tls: true`；若服务端证书由私有 CA 签发，还需把该 CA 加入 ingress 的 `ohttp.tls_ca_certs`。TNG 在启动时加载并校验证书链与私钥，文件缺失、不可读、内容为空或私钥与证书不匹配都会导致启动失败。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|

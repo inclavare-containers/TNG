@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Egress OHTTP can terminate TLS directly on its listener: set `ohttp.tls` with `cert_file` and `key_file` so a relay or TNG ingress connects over HTTPS without an external TLS-terminating proxy, and `forward_client_ip` receives the direct TCP peer IP instead of the proxy's. Configurations that omit `ohttp.tls` keep plain HTTP.
 - `modules` policies accept multiple digests for one container image repository: the same `com.alibabacloud.container.image.<repo>` type may appear more than once in one group, and the digests reported by the evidence must equal the configured digest set exactly, so an extra or a missing digest fails the entry. Existing single-digest configurations behave as before.
 - A `transparency_log` entry also compares container image digest sets: the logged manifest may contain a `container.image.<repo>` type once per digest, the evidence digest set must equal the manifest's set, and `publishedMeasurements` still lists each type once.
 

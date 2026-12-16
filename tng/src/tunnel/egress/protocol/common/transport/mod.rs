@@ -14,19 +14,22 @@ use crate::{
 
 use anyhow::{bail, Context as _, Result};
 use direct_forward::DirectForwardTrafficDetector;
+use tokio_rustls::TlsAcceptor;
 use tracing::Instrument;
 
 mod direct_forward;
+mod tls_termination;
 
 /// Timeout before we receive first byte from peer, This is essential to make it fasts fail quickly when a none tng client is connected to tng server unexpectedly.
 const TRANSPORT_LAYER_READ_FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct TransportLayer {
     direct_forward_traffic_detector: Option<DirectForwardTrafficDetector>,
+    tls_acceptor: Option<TlsAcceptor>,
 }
 
 impl TransportLayer {
-    pub fn new(
+    pub async fn new(
         direct_forward: Option<DirectForwardRules>,
         ohttp: &Option<OHttpArgs>,
     ) -> Result<Self> {
@@ -54,31 +57,61 @@ impl TransportLayer {
             None => None,
         };
 
+        let tls_acceptor = match ohttp.as_ref().and_then(|ohttp| ohttp.tls.as_ref()) {
+            Some(tls) => {
+                let tls_acceptor = tls_termination::build_tls_acceptor(tls).await?;
+
+                tracing::info!(
+                    cert_file = %tls.cert_file,
+                    "Egress OHTTP TLS listener enabled"
+                );
+
+                Some(tls_acceptor)
+            }
+            None => None,
+        };
+
         Ok(Self {
             direct_forward_traffic_detector,
+            tls_acceptor,
         })
-    }
-
-    pub fn has_direct_forward(&self) -> bool {
-        self.direct_forward_traffic_detector.is_some()
     }
 }
 
 impl TransportLayer {
+    pub fn wrap_first_byte_read_timeout(
+        &self,
+        in_stream: Box<dyn CommonStreamTrait + Sync>,
+    ) -> Box<dyn CommonStreamTrait + Sync> {
+        // Set timeout for reading the first byte from stream
+        Box::new(FirstByteReadTimeoutStream::new(
+            in_stream,
+            TRANSPORT_LAYER_READ_FIRST_BYTE_TIMEOUT,
+        ))
+    }
+
+    /// Terminate TLS on the accepted TCP stream if native TLS is configured.
+    pub(crate) async fn accept_tls_if_configured(
+        &self,
+        stream: Box<dyn CommonStreamTrait + Sync>,
+    ) -> Result<Box<dyn CommonStreamTrait + Sync>> {
+        let Some(acceptor) = &self.tls_acceptor else {
+            return Ok(stream);
+        };
+        let tls_stream = acceptor.accept(stream).await.map_err(|e| {
+            DownstreamSetupError::tag(
+                anyhow::Error::from(e).context("Failed to accept egress OHTTP TLS connection"),
+            )
+        })?;
+        Ok(Box::new(tls_stream))
+    }
+
     pub async fn check_direct_forward(
         &self,
         in_stream: Box<dyn CommonStreamTrait + Sync>,
         _runtime: TokioRuntime,
     ) -> Result<MaybeDirectlyForward> {
         let span = tracing::info_span!("transport");
-
-        // Set timeout for underly tcp stream
-        let in_stream = {
-            Box::pin(FirstByteReadTimeoutStream::new(
-                in_stream,
-                TRANSPORT_LAYER_READ_FIRST_BYTE_TIMEOUT,
-            ))
-        };
 
         async {
             tracing::debug!(
