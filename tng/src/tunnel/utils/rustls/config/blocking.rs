@@ -45,7 +45,7 @@ impl SyncCertFetcher {
 
     /// Blocking call to get the latest certificate.
     ///
-    /// For `UpdatePeriodically` strategy, this is a cheap `watch::Receiver::borrow().clone()`
+    /// For `UpdatePeriodically` strategy, this is a cheap `ArcSwap::load_full()`
     /// that returns the most recently refreshed certificate without blocking.
     ///
     /// For `NoCache` strategy, other code running concurrently **in the same task** will be suspended

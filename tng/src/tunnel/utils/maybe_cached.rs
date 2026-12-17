@@ -1,4 +1,5 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result};
+use arc_swap::ArcSwap;
 use futures::FutureExt as _;
 use std::cmp::{Ord, Ordering, PartialOrd};
 use std::{pin::Pin, sync::Arc};
@@ -100,11 +101,11 @@ type MaybeCachedUpdateFunc<T, E> = Arc<
 ///
 /// An `Option` would be ambiguous about why the value was absent: it could
 /// mean "fall back to the blocking path" or "the value no longer exists".
-/// Neither happens here — the watch receiver always holds a value (even after
-/// the sender is dropped), so the only reason a value cannot be served
-/// synchronously is the strategy itself: `NoCache` must run the update future
-/// first. The variants name those reasons so call sites match on them
-/// explicitly.
+/// Neither happens here — the cached value is always resident (initialized
+/// before construction and replaced atomically), so the only reason a value
+/// cannot be served synchronously is the strategy itself: `NoCache` must run
+/// the update future first. The variants name those reasons so call sites
+/// match on them explicitly.
 ///
 /// `#[cfg(unix)]`: the only consumers are the attestation cert managers'
 /// synchronous resolvers (the QUIC `SyncCertFetcher` fast path), and
@@ -127,10 +128,7 @@ pub enum MaybeCached<
     UpdatePeriodically {
         #[allow(unused)]
         interval: u64,
-        latest: (
-            tokio::sync::watch::Sender<Arc<T>>,
-            tokio::sync::watch::Receiver<Arc<T>>,
-        ),
+        latest: Arc<ArcSwap<T>>,
         #[allow(unused)]
         refresh_task: RefreshTask,
         #[allow(unused)]
@@ -167,7 +165,7 @@ impl<
                 // Fetch the value first time
                 let (init_value, init_expire) = f().await?;
 
-                let latest = tokio::sync::watch::channel(Arc::new(init_value));
+                let latest = Arc::new(ArcSwap::from_pointee(init_value));
 
                 let (invalidator_tx, mut invalidator_rx) = tokio::sync::watch::channel(());
 
@@ -228,9 +226,8 @@ impl<
 
                                 expire = new_expire;
 
-                                latest.0.send(Arc::new(new_value)).map_err(|e| {
-                                    anyhow!("Failed to set the latest cached value: {e}")
-                                })
+                                latest.store(Arc::new(new_value));
+                                Ok::<(), anyhow::Error>(())
                             };
 
                             if let Err(error) = fut.await {
@@ -255,7 +252,7 @@ impl<
 
     pub async fn get_latest(&self) -> Result<Arc<T>, E> {
         match self {
-            MaybeCached::UpdatePeriodically { latest, .. } => Ok(latest.1.borrow().clone()),
+            MaybeCached::UpdatePeriodically { latest, .. } => Ok(latest.load_full()),
             MaybeCached::NoCache { f } => Ok(Arc::new(f().await?.0)),
         }
     }
@@ -263,16 +260,14 @@ impl<
     /// Non-blocking snapshot for callers that cannot `await` the update future
     /// (rustls's synchronous cert resolvers run during the TLS handshake).
     ///
-    /// `UpdatePeriodically` keeps the value in a watch channel, so
-    /// `borrow().clone()` yields exactly what `get_latest` would; the borrow
+    /// `UpdatePeriodically` keeps the value in an `ArcSwap`, so
+    /// `load_full()` yields exactly what `get_latest` would; the load
     /// itself cannot fail or block. `NoCache` reports `NeedsBlocking` and the
     /// caller must await `get_latest`, blocking if it has to.
     #[cfg(unix)]
     pub fn try_get_latest(&self) -> SyncGet<T> {
         match self {
-            MaybeCached::UpdatePeriodically { latest, .. } => {
-                SyncGet::Ready(latest.1.borrow().clone())
-            }
+            MaybeCached::UpdatePeriodically { latest, .. } => SyncGet::Ready(latest.load_full()),
             MaybeCached::NoCache { .. } => SyncGet::NeedsBlocking,
         }
     }

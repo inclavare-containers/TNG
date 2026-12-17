@@ -124,7 +124,7 @@ impl CertManager {
     }
 
     /// The freshest certificate, awaited. For `UpdatePeriodically` this is a
-    /// cheap `watch::Receiver::borrow().clone()` of the resident cert; for
+    /// cheap `ArcSwap::load_full()` of the resident cert; for
     /// `Always` (`refresh_interval: 0`) it is a fresh attestation round trip.
     ///
     /// This is the entry point the lazy TCP rats-tls path uses: the handshake
@@ -187,18 +187,18 @@ mod tests {
 
                     assert!(!refresh_task.is_finished());
 
-                    tokio::select! {
-                        _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => {
+                    let deadline =
+                        tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+                    loop {
+                        let new_cert = latest.load_full();
+                        if !Arc::ptr_eq(&old_cert, &new_cert) {
+                            break;
+                        }
+                        if tokio::time::Instant::now() >= deadline {
                             bail!("The test is time out");
                         }
-                        res = latest.1.changed() => {
-                            res?;
-
-                            let new_cert = (*latest.1.borrow_and_update()).clone();
-
-                            assert!(!Arc::ptr_eq(&old_cert, &new_cert));
-                        }
-                    };
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    }
                 }
                 MaybeCached::NoCache { .. } => {
                     bail!("wrong strategy")
