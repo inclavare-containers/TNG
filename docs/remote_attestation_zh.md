@@ -433,6 +433,8 @@ Background Check 把原始 evidence 留到 verify 侧验证（Verifier 联系 AS
 | `verify_signer_transparency` | boolean | `false` | 验证 Trustee AS 签发 JWT 中的 `signer_transparency` 声明（详见折叠） |
 | `skip_as_token_cert_verify` | boolean | `false` | **危险：** 跳过 AS token 证书验证。开启时 `trusted_certs_paths` 与 `as_addr` 均不可设置。仅在完全信任 token 来源时使用。 |
 
+使用主线 Trustee AS 时，EAR token 中的 appraisal policy id 会附带所评估策略的 SHA-384 摘要（`<id>@sha384:<hex>`）。`policy_ids` 条目既可以写完整的带摘要 ID 以固定所评估的策略内容，也可以写不带摘要的基础 ID，后者同时匹配两种形式并保持旧配置兼容。
+
 <details>
 <summary><code>verify_signer_transparency</code> 背景</summary>
 

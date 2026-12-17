@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The embedded Alibaba Cloud DSSE publisher key is no longer a built-in default. A `rekor-v1` `transparency_log` service must now set `publisherPublicKeyPem`; a configuration that omitted it no longer loads. An `artifact-server` service may omit the field while its responses carry verifier keys, but a response that omits them now fails instead of falling back to the embedded key.
 
+### Fixed
+
+- A CoCo verifier accepts mainline Trustee EAR tokens whose appraisal policy id carries the evaluated policy digest suffix (`<id>@sha384:<hex>`). A configured `policy_ids` entry can either pin the exact digest-qualified id or use the base id to match both forms; previously only the exact bare id matched.
+
 ## [2.13.0] - 2026-11-12
 
 ### Added

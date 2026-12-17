@@ -137,8 +137,31 @@ pub(super) fn runtime_data(claims: &Value) -> Result<&Value> {
         })
 }
 
-/// The set of appraisal policy ids declared by the token. Every submod must be
-/// affirming; the token must name exactly one policy id.
+/// Trustee mainline appends the SHA-384 digest of the evaluated policy to
+/// each appraisal policy id as `<id>@sha384:<96 hex digits>`. Strip a
+/// well-formed qualifier to obtain the historical base id, and leave anything
+/// else untouched.
+fn policy_id_base(policy_id: &str) -> &str {
+    const DIGEST_PREFIX: &str = "@sha384:";
+    const SHA384_HEX_LEN: usize = 96;
+
+    match policy_id.split_once(DIGEST_PREFIX) {
+        Some((base, digest))
+            if !base.is_empty()
+                && digest.len() == SHA384_HEX_LEN
+                && digest.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+        {
+            base
+        }
+        _ => policy_id,
+    }
+}
+
+/// The set of policy ids a token can be matched by. Every submod must be
+/// affirming and the token must name exactly one declared policy id. When that
+/// id carries a well-formed `<id>@sha384:<hex>` digest qualifier, both the
+/// original digest-qualified id and the base id are returned so a configured
+/// policy id can pin the digest or keep matching the historical base id.
 pub(super) fn appraisal_policy_ids(claims: &Value) -> Result<HashSet<String>> {
     let submods = claims
         .pointer("/submods")
@@ -147,7 +170,7 @@ pub(super) fn appraisal_policy_ids(claims: &Value) -> Result<HashSet<String>> {
             detail: "/submods".to_string(),
         })?;
 
-    let mut policy_ids = HashSet::new();
+    let mut declared_policy_ids = HashSet::new();
     for (key, submod) in submods {
         let layout = detect_or_missing(submod, key)?;
 
@@ -178,18 +201,26 @@ pub(super) fn appraisal_policy_ids(claims: &Value) -> Result<HashSet<String>> {
             });
         }
 
-        policy_ids.extend(ids.into_iter().map(str::to_owned));
+        declared_policy_ids.extend(ids.into_iter().map(str::to_owned));
     }
 
     // TODO: cascaded policies can declare several ids in draft-04. TNG still
     // expects one effective policy id per token, so keep the existing guard.
-    if policy_ids.len() > 1 {
+    if declared_policy_ids.len() > 1 {
         return Err(Error::MultiplePolicyIds);
     }
-    if policy_ids.is_empty() {
+    if declared_policy_ids.is_empty() {
         return Err(Error::NoValidPolicyId);
     }
-    Ok(policy_ids)
+
+    let mut matchable_policy_ids = declared_policy_ids.clone();
+    for policy_id in &declared_policy_ids {
+        let base = policy_id_base(policy_id);
+        if base != policy_id {
+            matchable_policy_ids.insert(base.to_owned());
+        }
+    }
+    Ok(matchable_policy_ids)
 }
 
 #[cfg(test)]
@@ -299,6 +330,64 @@ mod tests {
             appraisal_policy_ids(&legacy).unwrap(),
             HashSet::from(["default".to_string()])
         );
+    }
+
+    #[test]
+    fn draft04_policy_id_digest_is_matchable_in_both_forms() {
+        let id = format!("default@sha384:{}", "a".repeat(96));
+        let claims = claims(draft04_submod("affirming", &[id.as_str()]));
+        assert_eq!(
+            appraisal_policy_ids(&claims).unwrap(),
+            HashSet::from(["default".to_string(), id])
+        );
+    }
+
+    #[test]
+    fn malformed_policy_id_digest_suffix_is_kept() {
+        for id in [
+            format!("default@sha384:{}", "a".repeat(95)),
+            format!("default@sha384:{}g", "a".repeat(95)),
+            format!("default@sha256:{}", "a".repeat(64)),
+        ] {
+            let claims = claims(draft04_submod("affirming", &[id.as_str()]));
+            assert_eq!(
+                appraisal_policy_ids(&claims).unwrap(),
+                HashSet::from([id.clone()]),
+                "malformed digest suffix must not be stripped: {id}"
+            );
+        }
+    }
+
+    #[test]
+    fn different_digests_for_the_same_base_are_rejected_as_multiple_ids() {
+        let id1 = format!("default@sha384:{}", "a".repeat(96));
+        let id2 = format!("default@sha384:{}", "b".repeat(96));
+        let claims = json!({
+            "submods": {
+                "cpu0": draft04_submod("affirming", &[id1.as_str()]),
+                "cpu1": draft04_submod("affirming", &[id2.as_str()]),
+            }
+        });
+        assert!(matches!(
+            appraisal_policy_ids(&claims),
+            Err(Error::MultiplePolicyIds)
+        ));
+    }
+
+    #[test]
+    fn different_policy_ids_with_digests_are_rejected() {
+        let id1 = format!("default@sha384:{}", "a".repeat(96));
+        let id2 = format!("other@sha384:{}", "b".repeat(96));
+        let claims = json!({
+            "submods": {
+                "cpu0": draft04_submod("affirming", &[id1.as_str()]),
+                "cpu1": draft04_submod("affirming", &[id2.as_str()]),
+            }
+        });
+        assert!(matches!(
+            appraisal_policy_ids(&claims),
+            Err(Error::MultiplePolicyIds)
+        ));
     }
 
     #[test]

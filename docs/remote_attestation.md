@@ -433,6 +433,8 @@ Connect to an external Attestation Service (restful HTTP or gRPC). Verification 
 | `verify_signer_transparency` | boolean | `false` | Verify the `signer_transparency` claim in JWT tokens issued by Trustee AS (see the folded note) |
 | `skip_as_token_cert_verify` | boolean | `false` | **DANGER:** Skip AS token certificate verification. When `true`, neither `trusted_certs_paths` nor `as_addr` can be set. Only use this when you fully trust the token source. |
 
+With a mainline Trustee AS, the appraisal policy id in an EAR token carries the SHA-384 digest of the evaluated policy (`<id>@sha384:<hex>`). A `policy_ids` entry may use either the exact digest-qualified id to pin the evaluated policy content, or the base id without the digest, which matches both forms and keeps existing configurations working.
+
 <details>
 <summary><code>verify_signer_transparency</code> background</summary>
 
