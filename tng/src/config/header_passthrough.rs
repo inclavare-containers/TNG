@@ -51,28 +51,29 @@ impl HeaderPassthroughSpec {
         }
     }
 
-    /// Collect every (name, value) from `src` that this spec allows through,
-    /// skipping protected headers. Preserves multi-valued headers.
+    /// Collect every header from `src` that this spec allows through,
+    /// skipping protected headers. Preserves multi-valued headers in order.
     pub fn collect_passthrough_headers(
         &self,
         src: &http::HeaderMap,
         protected: &HashSet<&str>,
-    ) -> Vec<(http::HeaderName, http::HeaderValue)> {
+    ) -> http::HeaderMap {
         // An empty allowlist can match nothing, so skip the whole-map scan.
         // This is the default configuration and runs per request in each
         // passthrough direction on both ingress and egress.
         if matches!(self, HeaderPassthroughSpec::List(names) if names.is_empty()) {
-            return Vec::new();
+            return http::HeaderMap::new();
         }
         // `All` copies every non-protected header, so `src.len()` bounds the
         // result size; `List` matches a small allowlist and grows lazily.
         let mut out = match self {
-            HeaderPassthroughSpec::All(_) => Vec::with_capacity(src.len()),
-            HeaderPassthroughSpec::List(_) => Vec::new(),
+            HeaderPassthroughSpec::All(_) => http::HeaderMap::with_capacity(src.len()),
+            HeaderPassthroughSpec::List(_) => http::HeaderMap::new(),
         };
         for (name, value) in src.iter() {
             if self.should_passthrough(name, protected) {
-                out.push((name.clone(), value.clone()));
+                // `append`, not `insert`: multi-valued headers keep every value.
+                out.append(name, value.clone());
             }
         }
         out
@@ -215,7 +216,11 @@ mod tests {
         let out = spec.collect_passthrough_headers(&src, &protected);
         assert_eq!(out.len(), 2);
         // Both values of the multi-valued header are preserved in source order.
-        let values: Vec<&str> = out.iter().map(|(_, v)| v.to_str().unwrap()).collect();
+        let values: Vec<&str> = out
+            .get_all("x-multi")
+            .iter()
+            .map(|v| v.to_str().unwrap())
+            .collect();
         assert_eq!(values, vec!["1", "2"]);
     }
 
@@ -242,7 +247,12 @@ mod tests {
         src.insert("x-other", "1".parse().unwrap());
         let out = spec.collect_passthrough_headers(&src, protected);
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0.as_str(), "origin");
+        assert_eq!(
+            out.get("origin").unwrap().to_str().unwrap(),
+            "https://app.example"
+        );
+        assert!(out.get("content-type").is_none());
+        assert!(out.get("x-other").is_none());
     }
 
     #[test]
@@ -256,7 +266,41 @@ mod tests {
         let out = spec.collect_passthrough_headers(&src, protected);
         // `origin` passes; protected headers do not.
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0.as_str(), "origin");
+        assert_eq!(
+            out.get("origin").unwrap().to_str().unwrap(),
+            "https://app.example"
+        );
+        assert!(out.get("content-type").is_none());
+        assert!(out.get("host").is_none());
+    }
+
+    #[test]
+    fn collect_list_matches_names_case_insensitively() {
+        let protected = super::protected_ohttp_headers();
+        let spec: HeaderPassthroughSpec = serde_json::from_str(r#"["X-Access-Token"]"#).unwrap();
+        let mut src = http::HeaderMap::new();
+        src.insert("x-access-token", "token-a".parse().unwrap());
+        let out = spec.collect_passthrough_headers(&src, protected);
+        assert_eq!(
+            out.get("X-ACCESS-TOKEN").unwrap().to_str().unwrap(),
+            "token-a"
+        );
+    }
+
+    #[test]
+    fn collect_result_equality_ignores_header_name_order() {
+        let protected: HashSet<&str> = [].into_iter().collect();
+        let spec = HeaderPassthroughSpec::All(All);
+        let mut first = http::HeaderMap::new();
+        first.insert("x-a", "1".parse().unwrap());
+        first.insert("x-b", "2".parse().unwrap());
+        let mut second = http::HeaderMap::new();
+        second.insert("x-b", "2".parse().unwrap());
+        second.insert("x-a", "1".parse().unwrap());
+        assert_eq!(
+            spec.collect_passthrough_headers(&first, &protected),
+            spec.collect_passthrough_headers(&second, &protected)
+        );
     }
 
     #[test]

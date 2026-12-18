@@ -1,4 +1,5 @@
 use anyhow::{anyhow, Context, Result};
+use arc_swap::ArcSwap;
 use base64::{prelude::BASE64_STANDARD, Engine};
 use bhttp::http_compat::{
     decode::{BhttpDecoder, HttpMessage},
@@ -90,9 +91,10 @@ pub struct OHttpClientInner {
     base_url: Url,
     #[allow(unused)]
     runtime: TokioRuntime,
-    /// Headers to copy from the inner (plaintext) request to the outer OHTTP POST.
-    #[allow(unused)]
-    passthrough_request_headers: Arc<crate::config::header_passthrough::HeaderPassthroughSpec>,
+    /// Headers copied from the most recent downstream request onto
+    /// control-plane requests. Replaced atomically per request so a rotated
+    /// token reaches the next key-config refresh without rebuilding the task.
+    passthrough_headers: ArcSwap<http::HeaderMap>,
     /// Headers to copy from the outer OHTTP response to the inner (plaintext) response.
     #[allow(unused)]
     passthrough_response_headers: Arc<crate::config::header_passthrough::HeaderPassthroughSpec>,
@@ -233,7 +235,7 @@ impl OHttpClient {
         http_client: Arc<reqwest::Client>,
         base_url: String,
         runtime: TokioRuntime,
-        passthrough_request_headers: Arc<crate::config::header_passthrough::HeaderPassthroughSpec>,
+        initial_passthrough_headers: http::HeaderMap,
         passthrough_response_headers: Arc<crate::config::header_passthrough::HeaderPassthroughSpec>,
         aead_suites: Option<AeadSuites>,
     ) -> Result<Self> {
@@ -269,7 +271,7 @@ impl OHttpClient {
             http_client,
             base_url,
             runtime: runtime.clone(),
-            passthrough_request_headers,
+            passthrough_headers: ArcSwap::from_pointee(initial_passthrough_headers),
             passthrough_response_headers,
             aead_suites,
         });
@@ -294,6 +296,7 @@ impl OHttpClient {
     pub async fn forward_request(
         &self,
         request: axum::extract::Request,
+        passthrough_headers: http::HeaderMap,
     ) -> Result<(axum::response::Response, Option<AttestationResult>), TngError> {
         let key_store_value = self.key_store_value.get_latest().await?;
 
@@ -305,6 +308,7 @@ impl OHttpClient {
                 key_store_value.outer_metadata.as_ref(),
                 key_store_value.client_key.as_ref(),
                 request,
+                passthrough_headers,
             )
             .await
         {
@@ -321,13 +325,48 @@ impl OHttpClient {
             }
         }
     }
+
+    /// Replace the control-plane header snapshot when `headers` differs from
+    /// the current one. Equal values skip the allocation and atomic store.
+    pub fn update_passthrough_headers(&self, headers: &http::HeaderMap) {
+        update_passthrough_headers_snapshot(&self.inner.passthrough_headers, headers);
+    }
+}
+
+/// Store `headers` as the control-plane snapshot only when it differs from
+/// the current one. Unchanged headers are the steady state, so skipping the
+/// clone/store avoids churn on every forwarded request.
+fn update_passthrough_headers_snapshot(
+    snapshot: &ArcSwap<http::HeaderMap>,
+    headers: &http::HeaderMap,
+) {
+    let current = snapshot.load();
+    if current.as_ref() == headers {
+        return;
+    }
+    snapshot.store(Arc::new(headers.clone()));
+}
+
+/// Append the snapshot's headers to a control-plane request builder.
+fn apply_passthrough_headers(
+    mut request: reqwest::RequestBuilder,
+    headers: &http::HeaderMap,
+) -> reqwest::RequestBuilder {
+    for (name, value) in headers.iter() {
+        request = request.header(name, value);
+    }
+    request
 }
 
 impl OHttpClientInner {
     async fn create_key_store_value(&self) -> Result<(KeyStoreValue, Expire), TngError> {
+        // One snapshot per refresh round so the attestation and key-config
+        // requests in this generation agree on the header values.
+        let passthrough_headers = self.passthrough_headers.load_full();
+
         // Handle metatdata for self
         let (client_key, client_auth, mut expire) = self
-            .create_attested_client_key()
+            .create_attested_client_key(&passthrough_headers)
             .await
             .map_err(TngError::ClientGenerateClientKeyFailed)?;
 
@@ -336,9 +375,12 @@ impl OHttpClientInner {
             Some(verify_ctx @ VerifyContext::Passport { .. }) => {
                 // Request hpke configuration for server
                 let response = self
-                    .get_hpke_configuration(KeyConfigRequest {
-                        attestation_request: Some(AttestationRequest::Passport),
-                    })
+                    .get_hpke_configuration(
+                        KeyConfigRequest {
+                            attestation_request: Some(AttestationRequest::Passport),
+                        },
+                        &passthrough_headers,
+                    )
                     .await?;
                 // Passport tokens are self-contained, so no AS challenge token is bound.
                 let result = verify_keyconfig_attestation(&response, verify_ctx, None).await?;
@@ -359,11 +401,14 @@ impl OHttpClientInner {
 
                 // Request hpke configuration for server
                 let response = self
-                    .get_hpke_configuration(KeyConfigRequest {
-                        attestation_request: Some(AttestationRequest::BackgroundCheck {
-                            challenge_token: challenge_token.clone(),
-                        }),
-                    })
+                    .get_hpke_configuration(
+                        KeyConfigRequest {
+                            attestation_request: Some(AttestationRequest::BackgroundCheck {
+                                challenge_token: challenge_token.clone(),
+                            }),
+                        },
+                        &passthrough_headers,
+                    )
                     .await?;
                 // Bind the freshly-fetched challenge token to prove freshness.
                 let result =
@@ -375,9 +420,12 @@ impl OHttpClientInner {
             None => {
                 // Request hpke configuration for server
                 let response = self
-                    .get_hpke_configuration(KeyConfigRequest {
-                        attestation_request: None,
-                    })
+                    .get_hpke_configuration(
+                        KeyConfigRequest {
+                            attestation_request: None,
+                        },
+                        &passthrough_headers,
+                    )
                     .await?;
                 (response.hpke_key_config, None)
             }
@@ -443,6 +491,7 @@ impl OHttpClientInner {
 
     async fn create_attested_client_key(
         &self,
+        passthrough_headers: &http::HeaderMap,
     ) -> Result<(
         Option<(
             <X25519HkdfSha256 as Kem>::PrivateKey,
@@ -453,6 +502,7 @@ impl OHttpClientInner {
     )> {
         #[cfg(not(unix))]
         {
+            let _ = passthrough_headers;
             Ok((None, ClientAuth::NoAuth(NoAuth {}), Expire::NoExpire))
         }
 
@@ -484,8 +534,9 @@ impl OHttpClientInner {
                             .await?
                     }
                     AttestContext::BackgroundCheck { attester, .. } => {
-                        let AttestationChallengeResponse { challenge_token } =
-                            self.background_check_attestation_challenge().await?;
+                        let AttestationChallengeResponse { challenge_token } = self
+                            .background_check_attestation_challenge(passthrough_headers)
+                            .await?;
 
                         let userdata = ClientUserData {
                             challenge_token: Some(challenge_token),
@@ -498,7 +549,9 @@ impl OHttpClientInner {
                         let AttestationVerifyResponse {
                             attestation_result,
                             as_provider,
-                        } = self.background_check_verify_attestation(evidence).await?;
+                        } = self
+                            .background_check_verify_attestation(evidence, passthrough_headers)
+                            .await?;
                         TngToken::from_wire(
                             ProviderType::from_optional_wire(as_provider),
                             attestation_result,
@@ -533,6 +586,7 @@ impl OHttpClientInner {
     async fn get_hpke_configuration(
         &self,
         key_config_request: KeyConfigRequest,
+        passthrough_headers: &http::HeaderMap,
     ) -> Result<KeyConfigResponse, TngError> {
         let url = self.base_url.clone();
 
@@ -542,11 +596,12 @@ impl OHttpClientInner {
             "Getting HPKE configuration upstream"
         );
 
-        let response = self
+        let request = self
             .http_client
             .post(url)
             .header(OhttpApi::HEADER_NAME, OhttpApi::KEY_CONFIG)
-            .json(&key_config_request)
+            .json(&key_config_request);
+        let response = apply_passthrough_headers(request, passthrough_headers)
             .send()
             .await
             .with_context(|| format!("POST key-config request to {}", self.base_url))
@@ -563,17 +618,6 @@ impl OHttpClientInner {
         tracing::debug!(?response, "Received HPKE key configuration");
 
         Ok(response)
-    }
-
-    /// Copy passthrough headers from the downstream request to the outer POST builder.
-    /// Protocol headers (protected set, incl. content-type, x-tng-ohttp-api) are never copied.
-    fn passthrough_headers<'a>(
-        &'a self,
-        request: &'a axum::extract::Request,
-    ) -> Vec<(http::HeaderName, http::HeaderValue)> {
-        let protected = crate::config::header_passthrough::protected_ohttp_headers();
-        self.passthrough_request_headers
-            .collect_passthrough_headers(request.headers(), protected)
     }
 
     /// Clients use the hpke_key_config obtained from Interface 1 to encrypt a standard HTTP request,
@@ -593,10 +637,8 @@ impl OHttpClientInner {
             <X25519HkdfSha256 as Kem>::PublicKey,
         )>,
         request: axum::extract::Request,
+        passthrough_headers: http::HeaderMap,
     ) -> Result<axum::response::Response, TngError> {
-        // Extract passthrough headers before the request is consumed by BHttp encoding
-        let passthrough_headers = self.passthrough_headers(&request);
-
         // Encode the request to bhttp message
         let bhttp_encoder = BhttpEncoder::from_request(request);
 
@@ -784,9 +826,9 @@ impl OHttpClientInner {
     }
 
     /// Validate the outer POST response and hand back what the decapsulate
-    /// stage needs: the configured passthrough pairs selected from the outer
-    /// response headers (collected by reference before the body is taken) and
-    /// the outer body stream of sealed bytes.
+    /// stage needs: the configured passthrough response headers selected from
+    /// the outer response headers (collected by reference before the body is
+    /// taken) and the outer body stream of sealed bytes.
     /// A `422` maps to `ShouldRequestNewKeyConfigFromServerError` so the
     /// caller invalidates the cached key config and refetches on the next
     /// request.
@@ -795,7 +837,7 @@ impl OHttpClientInner {
         response: reqwest::Response,
     ) -> Result<
         (
-            Vec<(http::HeaderName, http::HeaderValue)>,
+            http::HeaderMap,
             impl Stream<Item = Result<Bytes, reqwest::Error>>,
         ),
         TngError,
@@ -885,7 +927,7 @@ impl OHttpClientInner {
     async fn decode_inner_response<R>(
         &self,
         decrypted_body: R,
-        outer_passthrough: Vec<(http::HeaderName, http::HeaderValue)>,
+        outer_passthrough: http::HeaderMap,
     ) -> Result<axum::response::Response, TngError>
     where
         R: futures::AsyncRead + Unpin + Send + 'static,
@@ -909,9 +951,7 @@ impl OHttpClientInner {
         // collected by `validate_outer_response` before the body stream was
         // taken, onto the decrypted response returned to the caller.
         let inner_headers = response.headers_mut();
-        for (name, value) in outer_passthrough {
-            inner_headers.insert(name, value);
-        }
+        inner_headers.extend(outer_passthrough);
 
         let response = {
             let (head, body) = response.into_parts();
@@ -933,24 +973,23 @@ impl OHttpClientInner {
     async fn post_sealed_request(
         &self,
         ohttp_request_body: reqwest::Body,
-        passthrough_headers: Vec<(http::HeaderName, http::HeaderValue)>,
+        passthrough_headers: http::HeaderMap,
     ) -> Result<reqwest::Response, TngError> {
         let url = self.base_url.clone();
 
         tracing::debug!(?url, "Sending OHTTP request to upstream server");
 
-        let mut request_builder = self
+        // Protocol headers are set first; the protected set already removed
+        // them from the collected map, so merging cannot override them.
+        let request_builder = self
             .http_client
             .post(url)
             .header(OhttpApi::HEADER_NAME, OhttpApi::TUNNEL)
             .header(
                 http::header::CONTENT_TYPE,
                 OHTTP_CHUNKED_REQUEST_CONTENT_TYPE,
-            );
-
-        for (name, value) in passthrough_headers {
-            request_builder = request_builder.header(name, value);
-        }
+            )
+            .headers(passthrough_headers);
 
         let response = request_builder
             .body(ohttp_request_body)
@@ -980,22 +1019,25 @@ impl OHttpClientInner {
     /// It is used specifically in the "Server verification Client + background check model" scenario.
     pub async fn background_check_attestation_challenge(
         &self,
+        passthrough_headers: &http::HeaderMap,
     ) -> Result<AttestationChallengeResponse, TngError> {
         let url = self.base_url.clone();
 
-        let result: AttestationChallengeResponse = self
+        let request = self
             .http_client
             .get(url)
-            .header(OhttpApi::HEADER_NAME, OhttpApi::BACKGROUND_CHECK_CHALLENGE)
-            .send()
-            .await
-            .map_err(|e| TngError::ClientGetAttestationChallengeFaild(e.into()))?
-            .check_error_response()
-            .await
-            .map_err(TngError::ClientGetAttestationChallengeFaild)?
-            .json()
-            .await
-            .map_err(|e| TngError::ClientGetAttestationChallengeFaild(e.into()))?;
+            .header(OhttpApi::HEADER_NAME, OhttpApi::BACKGROUND_CHECK_CHALLENGE);
+        let result: AttestationChallengeResponse =
+            apply_passthrough_headers(request, passthrough_headers)
+                .send()
+                .await
+                .map_err(|e| TngError::ClientGetAttestationChallengeFaild(e.into()))?
+                .check_error_response()
+                .await
+                .map_err(TngError::ClientGetAttestationChallengeFaild)?
+                .json()
+                .await
+                .map_err(|e| TngError::ClientGetAttestationChallengeFaild(e.into()))?;
 
         Ok(result)
     }
@@ -1008,6 +1050,7 @@ impl OHttpClientInner {
     pub async fn background_check_verify_attestation(
         &self,
         evidence: TngEvidence,
+        passthrough_headers: &http::HeaderMap,
     ) -> Result<AttestationVerifyResponse, TngError> {
         let url = self.base_url.clone();
 
@@ -1018,20 +1061,22 @@ impl OHttpClientInner {
             aa_provider: Some(evidence.provider_type()),
         };
 
-        let result: AttestationVerifyResponse = self
+        let request = self
             .http_client
             .post(url)
             .header(OhttpApi::HEADER_NAME, OhttpApi::BACKGROUND_CHECK_VERIFY)
-            .json(&payload)
-            .send()
-            .await
-            .map_err(|e| TngError::ClientGetBackgroundCheckResultFaild(e.into()))?
-            .check_error_response()
-            .await
-            .map_err(TngError::ClientGetBackgroundCheckResultFaild)?
-            .json()
-            .await
-            .map_err(|e| TngError::ClientGetBackgroundCheckResultFaild(e.into()))?;
+            .json(&payload);
+        let result: AttestationVerifyResponse =
+            apply_passthrough_headers(request, passthrough_headers)
+                .send()
+                .await
+                .map_err(|e| TngError::ClientGetBackgroundCheckResultFaild(e.into()))?
+                .check_error_response()
+                .await
+                .map_err(TngError::ClientGetBackgroundCheckResultFaild)?
+                .json()
+                .await
+                .map_err(|e| TngError::ClientGetBackgroundCheckResultFaild(e.into()))?;
 
         Ok(result)
     }
@@ -1370,5 +1415,271 @@ mod tests {
             msg.contains("no attestation_info"),
             "expected 'no attestation_info' error, got: {msg}"
         );
+    }
+
+    fn header_map(pairs: &[(&'static str, &'static str)]) -> http::HeaderMap {
+        let mut map = http::HeaderMap::new();
+        for (name, value) in pairs {
+            map.append(
+                http::HeaderName::from_static(name),
+                http::HeaderValue::from_static(value),
+            );
+        }
+        map
+    }
+
+    #[test]
+    fn snapshot_update_replaces_on_change() {
+        let initial = header_map(&[("x-access-token", "token-a")]);
+        let snapshot = ArcSwap::from_pointee(initial.clone());
+        let before = snapshot.load_full();
+
+        let changed = header_map(&[("x-access-token", "token-b")]);
+        update_passthrough_headers_snapshot(&snapshot, &changed);
+        let after = snapshot.load_full();
+
+        assert!(!Arc::ptr_eq(&before, &after));
+        assert_eq!(after.as_ref(), &changed);
+    }
+
+    #[test]
+    fn snapshot_update_skips_equal_headers() {
+        let headers = header_map(&[("x-access-token", "token-a")]);
+        let snapshot = ArcSwap::from_pointee(headers.clone());
+        let before = snapshot.load_full();
+
+        let same = headers.clone();
+        update_passthrough_headers_snapshot(&snapshot, &same);
+        let after = snapshot.load_full();
+
+        assert!(
+            Arc::ptr_eq(&before, &after),
+            "equal headers must not replace the snapshot Arc"
+        );
+    }
+
+    #[test]
+    fn snapshot_update_skips_reordered_equal_headers() {
+        let snapshot = ArcSwap::from_pointee(header_map(&[("x-a", "1"), ("x-b", "2")]));
+        let before = snapshot.load_full();
+
+        let reordered = header_map(&[("x-b", "2"), ("x-a", "1")]);
+        assert_eq!(before.as_ref(), &reordered);
+        update_passthrough_headers_snapshot(&snapshot, &reordered);
+        let after = snapshot.load_full();
+
+        assert!(
+            Arc::ptr_eq(&before, &after),
+            "same headers in a different name order must not replace the snapshot Arc"
+        );
+    }
+
+    #[test]
+    fn snapshot_update_replaces_reordered_multi_value() {
+        let snapshot = ArcSwap::from_pointee(header_map(&[("x-multi", "1"), ("x-multi", "2")]));
+        let before = snapshot.load_full();
+
+        let swapped = header_map(&[("x-multi", "2"), ("x-multi", "1")]);
+        update_passthrough_headers_snapshot(&snapshot, &swapped);
+        let after = snapshot.load_full();
+
+        assert!(!Arc::ptr_eq(&before, &after));
+        let values: Vec<&str> = after
+            .get_all("x-multi")
+            .iter()
+            .map(|value| value.to_str().unwrap())
+            .collect();
+        assert_eq!(values, vec!["2", "1"]);
+    }
+
+    #[test]
+    fn concurrent_snapshot_updates_never_mix_fields() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        const WRITERS: u32 = 4;
+        const ITERATIONS: u32 = 300;
+
+        let snapshot = Arc::new(ArcSwap::from_pointee(header_map(&[
+            ("x-a", "0"),
+            ("x-b", "0"),
+            ("x-c", "0"),
+        ])));
+        let stop = Arc::new(AtomicBool::new(false));
+
+        let reader = {
+            let snapshot = snapshot.clone();
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let loaded = snapshot.load_full();
+                    let values: Vec<&str> = ["x-a", "x-b", "x-c"]
+                        .iter()
+                        .map(|name| {
+                            loaded
+                                .get(*name)
+                                .and_then(|value| value.to_str().ok())
+                                .expect("snapshot field present")
+                        })
+                        .collect();
+                    assert_eq!(values[0], values[1], "mixed snapshot: {values:?}");
+                    assert_eq!(values[1], values[2], "mixed snapshot: {values:?}");
+                }
+            })
+        };
+
+        let writers: Vec<_> = (0..WRITERS)
+            .map(|writer_id| {
+                let snapshot = snapshot.clone();
+                std::thread::spawn(move || {
+                    for iteration in 0..ITERATIONS {
+                        let value = format!("{writer_id}-{iteration}");
+                        let mut map = http::HeaderMap::new();
+                        for name in ["x-a", "x-b", "x-c"] {
+                            map.insert(
+                                http::HeaderName::from_static(name),
+                                http::HeaderValue::from_str(&value).expect("ascii value"),
+                            );
+                        }
+                        update_passthrough_headers_snapshot(&snapshot, &map);
+                    }
+                })
+            })
+            .collect();
+
+        for writer in writers {
+            writer.join().expect("writer thread");
+        }
+        stop.store(true, Ordering::Relaxed);
+        reader.join().expect("reader thread");
+    }
+
+    #[tokio::test]
+    async fn client_update_passthrough_headers_wrapper_updates_and_skips_equal() {
+        let shutdown = tokio_graceful::Shutdown::new(std::future::pending::<()>());
+        #[cfg(not(wasm))]
+        let runtime = TokioRuntime::current(shutdown.guard()).expect("tokio runtime in test");
+        #[cfg(wasm)]
+        let runtime = TokioRuntime::wasm_main_thread(shutdown.guard());
+
+        let initial = header_map(&[("x-access-token", "token-a")]);
+        let inner = Arc::new(OHttpClientInner {
+            ra_context: Arc::new(RaContext::NoRa),
+            http_client: Arc::new(
+                reqwest::Client::builder()
+                    .build()
+                    .expect("build reqwest client"),
+            ),
+            #[cfg(unix)]
+            rng: tokio::sync::Mutex::new(ChaCha12Rng::from_os_rng()),
+            base_url: Url::parse("http://gateway.example/").expect("parse base url"),
+            runtime,
+            passthrough_headers: ArcSwap::from_pointee(initial.clone()),
+            passthrough_response_headers: Arc::new(Default::default()),
+            aead_suites: None,
+        });
+        let client = OHttpClient {
+            inner: inner.clone(),
+            key_store_value: MaybeCached::NoCache {
+                f: Arc::new(|| {
+                    Box::pin(async {
+                        Ok::<_, TngError>((
+                            KeyStoreValue {
+                                outer_metadata: None,
+                                client_key: None,
+                                selected_key_config: None,
+                                selected_suite: None,
+                                server_attestation_result: None,
+                            },
+                            Expire::NoExpire,
+                        ))
+                    })
+                }),
+            },
+        };
+
+        let before = inner.passthrough_headers.load_full();
+        assert_eq!(before.as_ref(), &initial);
+
+        let rotated = header_map(&[("x-access-token", "token-b")]);
+        client.update_passthrough_headers(&rotated);
+        let changed = inner.passthrough_headers.load_full();
+        assert!(!Arc::ptr_eq(&before, &changed));
+        assert_eq!(changed.as_ref(), &rotated);
+
+        client.update_passthrough_headers(&rotated.clone());
+        let after_equal = inner.passthrough_headers.load_full();
+        assert!(
+            Arc::ptr_eq(&changed, &after_equal),
+            "equal headers must not replace the snapshot Arc through the public wrapper"
+        );
+    }
+
+    #[test]
+    fn apply_passthrough_headers_keeps_protocol_headers() {
+        use crate::config::header_passthrough::{
+            protected_ohttp_headers, All, HeaderPassthroughSpec,
+        };
+
+        let client = reqwest::Client::builder()
+            .build()
+            .expect("build reqwest client");
+
+        let mut source = header_map(&[
+            ("x-access-token", "token-b"),
+            ("x-multi", "1"),
+            ("x-multi", "2"),
+        ]);
+        source.insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static("text/plain"),
+        );
+        source.insert(
+            http::HeaderName::from_static(OhttpApi::HEADER_NAME),
+            http::HeaderValue::from_static("/forged"),
+        );
+        // The snapshot is built by the collector, which rejects protected headers.
+        let snapshot = HeaderPassthroughSpec::All(All)
+            .collect_passthrough_headers(&source, protected_ohttp_headers());
+        assert!(!snapshot.contains_key(http::header::CONTENT_TYPE));
+        assert!(!snapshot.contains_key(OhttpApi::HEADER_NAME));
+
+        let builder = client
+            .post("http://gateway.example/tng/key-config")
+            .header(OhttpApi::HEADER_NAME, OhttpApi::KEY_CONFIG)
+            .json(&serde_json::json!({ "attestation_request": null }));
+        let request = apply_passthrough_headers(builder, &snapshot)
+            .build()
+            .expect("build control-plane request");
+
+        let api_values: Vec<&str> = request
+            .headers()
+            .get_all(OhttpApi::HEADER_NAME)
+            .iter()
+            .map(|value| value.to_str().expect("ascii"))
+            .collect();
+        assert_eq!(api_values, vec![OhttpApi::KEY_CONFIG]);
+
+        let content_types: Vec<&str> = request
+            .headers()
+            .get_all(http::header::CONTENT_TYPE)
+            .iter()
+            .map(|value| value.to_str().expect("ascii"))
+            .collect();
+        assert_eq!(content_types, vec!["application/json"]);
+
+        assert_eq!(
+            request
+                .headers()
+                .get("x-access-token")
+                .and_then(|value| value.to_str().ok()),
+            Some("token-b")
+        );
+        let multi: Vec<&str> = request
+            .headers()
+            .get_all("x-multi")
+            .iter()
+            .map(|value| value.to_str().expect("ascii"))
+            .collect();
+        assert_eq!(multi, vec!["1", "2"]);
     }
 }

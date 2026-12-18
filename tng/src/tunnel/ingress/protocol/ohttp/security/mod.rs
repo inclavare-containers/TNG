@@ -181,7 +181,8 @@ pub struct OHttpSecurityLayer {
     /// (see `scheme_from_url`).
     scheme: &'static str,
     runtime: TokioRuntime,
-    /// Headers to copy from the inner (plaintext) request to the outer (ciphertext) POST.
+    /// Headers to copy from the inner (plaintext) request to the outer OHTTP POST
+    /// and the control-plane requests (key-config, background-check).
     passthrough_request_headers: Arc<crate::config::header_passthrough::HeaderPassthroughSpec>,
     /// Headers to copy from the outer (ciphertext) response to the inner (plaintext) response.
     passthrough_response_headers: Arc<crate::config::header_passthrough::HeaderPassthroughSpec>,
@@ -297,11 +298,25 @@ impl OHttpSecurityLayer {
         async {
             let outer_path = outer_path(&self.path_rewrite_group, self.path_default, &request);
 
+            let passthrough_headers = self
+                .passthrough_request_headers
+                .collect_passthrough_headers(
+                    request.headers(),
+                    crate::config::header_passthrough::protected_ohttp_headers(),
+                );
+
             let ohttp_client = self
-                .get_or_create_ohttp_client(endpoint, &outer_path)
+                .get_or_create_ohttp_client(endpoint, &outer_path, &passthrough_headers)
                 .await?;
 
-            ohttp_client.forward_request(request).await
+            // Update before forwarding: a 422 from the tunnel POST invalidates
+            // the key config, and the refresh triggered by it must already see
+            // this request's header values.
+            ohttp_client.update_passthrough_headers(&passthrough_headers);
+
+            ohttp_client
+                .forward_request(request, passthrough_headers)
+                .await
         }
         .await
         .map_err(|error| {
@@ -320,6 +335,7 @@ impl OHttpSecurityLayer {
         &self,
         endpoint: &TngEndpoint,
         outer_path: &str,
+        key_config_headers: &http::HeaderMap,
     ) -> Result<Arc<OHttpClient>, TngError> {
         // Try to read the ohttp client entry.
         let entry = {
@@ -365,7 +381,7 @@ impl OHttpSecurityLayer {
                         self.http_client.clone(),
                         base_url,
                         self.runtime.clone(),
-                        self.passthrough_request_headers.clone(),
+                        key_config_headers.clone(),
                         self.passthrough_response_headers.clone(),
                         self.aead_suites.clone(),
                     )

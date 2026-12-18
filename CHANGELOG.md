@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `modules` policies accept multiple digests for one container image repository: the same `com.alibabacloud.container.image.<repo>` type may appear more than once in one group, and the digests reported by the evidence must equal the configured digest set exactly, so an extra or a missing digest fails the entry. Existing single-digest configurations behave as before.
 - A `transparency_log` entry also compares container image digest sets: the logged manifest may contain a `container.image.<repo>` type once per digest, the evidence digest set must equal the manifest's set, and `publishedMeasurements` still lists each type once.
 
+### Changed
+
+- Ingress OHTTP `header_passthrough.request_headers` now also applies to the `/tng/key-config` and background-check (`/tng/background-check/challenge`, `/tng/background-check/verify`) control requests, not only the outer `/tng/tunnel` POST. These requests use the header values from the most recent downstream request, so a rotating token is picked up by later key-config refreshes; the default empty list is unchanged.
+
 ### Removed
 
 - The embedded Alibaba Cloud DSSE publisher key is no longer a built-in default. A `rekor-v1` `transparency_log` service must now set `publisherPublicKeyPem`; a configuration that omitted it no longer loads. An `artifact-server` service may omit the field while its responses carry verifier keys, but a response that omits them now fails instead of falling back to the embedded key.

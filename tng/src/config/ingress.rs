@@ -444,8 +444,9 @@ pub struct OHttpArgs {
     #[serde(default)]
     pub path_default: PathDefault,
 
-    /// Controls which headers from the downstream request are copied to the
-    /// outer OHTTP POST request.
+    /// Controls which headers from the downstream request are copied onto
+    /// outer requests from this ingress: the OHTTP POST for tunnel traffic and
+    /// the non-OHTTP key-config and background-check control requests.
     #[serde(default)]
     pub header_passthrough: Option<IngressHeaderPassthroughConfig>,
 
@@ -515,7 +516,8 @@ pub struct PathRewrite {
 /// ingress (client) side.
 ///
 /// - `request_headers`: copy from the inner (plaintext) downstream request to
-///   the outer (ciphertext) POST request.
+///   the outer OHTTP POST request and to the non-OHTTP key-config and
+///   background-check control requests.
 /// - `response_headers`: copy from the outer (ciphertext) response back to the
 ///   inner (plaintext) response returned to the caller.
 ///
@@ -524,7 +526,7 @@ pub struct PathRewrite {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct IngressHeaderPassthroughConfig {
-    /// Inner (plaintext) request → outer (ciphertext) request.
+    /// Inner (plaintext) request → outer tunnel POST and control requests.
     #[serde(default)]
     pub request_headers: crate::config::header_passthrough::HeaderPassthroughSpec,
     /// Outer (ciphertext) response → inner (plaintext) response.

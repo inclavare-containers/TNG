@@ -115,20 +115,17 @@ impl OhttpServerApi {
         let encrypted_response = seal_bhttp_response(response, response_seal, sealed_sink);
 
         // Return the response
-        let mut response_builder = http::Response::builder()
+        let response_builder = http::Response::builder()
             .status(axum::http::StatusCode::OK)
             .header(
                 http::header::CONTENT_TYPE,
                 OHTTP_CHUNKED_RESPONSE_CONTENT_TYPE,
             );
 
-        for (name, value) in passthrough_headers {
-            response_builder = response_builder.header(name, value);
-        }
-
-        let response = response_builder
+        let mut response = response_builder
             .body(axum::body::Body::from_stream(encrypted_response))
             .map_err(TngError::ConstructHttpResponseFailed)?;
+        response.headers_mut().extend(passthrough_headers);
 
         Ok(response)
     }
@@ -248,22 +245,20 @@ impl OhttpServerApi {
         Ok((request, response_seal, sink))
     }
 
-    /// Rewrite stage: copy the configured passthrough pairs (collected by
+    /// Rewrite stage: copy the configured passthrough headers (collected by
     /// `process_encrypted_request` from the outer request before its body was
     /// consumed) onto the decrypted inner request and inject the
     /// forwarded-client-IP headers, before the request goes to the backend.
     fn rewrite_inner_request_headers<B>(
         &self,
         request: &mut http::Request<B>,
-        outer_passthrough: Vec<(http::HeaderName, http::HeaderValue)>,
+        outer_passthrough: http::HeaderMap,
         peer_addr: Option<std::net::SocketAddr>,
     ) {
         let inner_headers = request.headers_mut();
-        for (name, value) in outer_passthrough {
-            // `insert` replaces any existing inner value; protected headers are
-            // already excluded by `collect_passthrough_headers`.
-            inner_headers.insert(name, value);
-        }
+        // `extend` replaces any existing inner value; protected headers are
+        // already excluded by `collect_passthrough_headers`.
+        inner_headers.extend(outer_passthrough);
 
         // The direct TCP peer (the relay) is reported so the upstream
         // backend can see which relay forwarded this request. No-op when
