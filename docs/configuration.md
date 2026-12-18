@@ -1114,7 +1114,7 @@ OHTTP-encrypted HTTP requests follow these rules for compatibility with L7 load 
 2. Path defaults to `/` (`path_default: "root"`); set `path_default: "original"` to preserve the inner request's path. Can additionally be rewritten via `path_rewrites`
 3. Host (or `:authority`) remains consistent with the inner business request
 4. `Content-Type` is `message/ohttp-chunked-req` for requests and `message/ohttp-chunked-res` for responses
-5. Does not include the original request and response headers of the encrypted request
+5. Does not include the original request and response headers of the encrypted request, except headers selected by `header_passthrough`
 
 #### `header_passthrough` (Ingress)
 
