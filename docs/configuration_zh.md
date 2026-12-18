@@ -1114,7 +1114,7 @@ OHTTP 加密后的 HTTP 请求遵循以下规则，以便与 L7 负载均衡器�
 2. Path 默认为 `/`（`path_default: "root"`）；设置 `path_default: "original"` 可保留内层请求的原始 path。还可通过 `path_rewrites` 进一步重写
 3. Host（或 `:authority`）与内层业务请求保持一致
 4. `Content-Type` 分别为 `message/ohttp-chunked-req` 和 `message/ohttp-chunked-res`
-5. 不包含被加密请求的原始请求头和响应头
+5. 不包含被加密请求的原始请求头和响应头，由 `header_passthrough` 选中的 header 除外
 
 #### `header_passthrough`（Ingress）
 

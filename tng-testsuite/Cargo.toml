@@ -226,6 +226,10 @@ name = "ohttp_path_default"
 path = "tests/ohttp/ohttp_path_default.rs"
 
 [[test]]
+name = "key_config_request_headers"
+path = "tests/ohttp/key_config_request_headers.rs"
+
+[[test]]
 name = "ohttp_cors_passthrough"
 path = "tests/ohttp/ohttp_cors_passthrough.rs"
 
