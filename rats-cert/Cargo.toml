@@ -169,7 +169,7 @@ ctor = {workspace = true}
 # rules read. Dev-only: the real-evidence tdx.kernel test parses the real PAI
 # fixture (`tdx_CCEL_data_pai`) through the same crate the attestation-service
 # TDX verifier uses, so the test exercises the exact production parser.
-eventlog = {git = "https://github.com/openanolis/trustee/", rev = "963d9dd830e112be7e6e5e6d22fa407bc1d0b6d3"}
+eventlog = {git = "https://github.com/openanolis/trustee/", rev = "c7d67dc77a8a49b5b4680a22bc32a7621c7a6ae3"}
 rayon = {workspace = true}
 rsa = {workspace = true}
 rstest = {workspace = true}

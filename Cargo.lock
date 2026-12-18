@@ -569,7 +569,7 @@ checksum = "21e4227379beff4205943696e6c3e0cd809bacdf3f0edd6e3dd153e2269571a4"
 [[package]]
 name = "attestation-service"
 version = "0.1.0"
-source = "git+https://github.com/openanolis/trustee/?rev=963d9dd830e112be7e6e5e6d22fa407bc1d0b6d3#963d9dd830e112be7e6e5e6d22fa407bc1d0b6d3"
+source = "git+https://github.com/openanolis/trustee/?rev=c7d67dc77a8a49b5b4680a22bc32a7621c7a6ae3#c7d67dc77a8a49b5b4680a22bc32a7621c7a6ae3"
 dependencies = [
  "aes-gcm",
  "aes-kw",
@@ -2494,7 +2494,7 @@ dependencies = [
 [[package]]
 name = "eventlog"
 version = "0.1.0"
-source = "git+https://github.com/openanolis/trustee/?rev=963d9dd830e112be7e6e5e6d22fa407bc1d0b6d3#963d9dd830e112be7e6e5e6d22fa407bc1d0b6d3"
+source = "git+https://github.com/openanolis/trustee/?rev=c7d67dc77a8a49b5b4680a22bc32a7621c7a6ae3#c7d67dc77a8a49b5b4680a22bc32a7621c7a6ae3"
 dependencies = [
  "anyhow",
  "base64 0.21.7",
@@ -4265,7 +4265,7 @@ dependencies = [
 [[package]]
 name = "key-value-storage"
 version = "0.1.0"
-source = "git+https://github.com/openanolis/trustee/?rev=963d9dd830e112be7e6e5e6d22fa407bc1d0b6d3#963d9dd830e112be7e6e5e6d22fa407bc1d0b6d3"
+source = "git+https://github.com/openanolis/trustee/?rev=c7d67dc77a8a49b5b4680a22bc32a7621c7a6ae3#c7d67dc77a8a49b5b4680a22bc32a7621c7a6ae3"
 dependencies = [
  "async-trait",
  "derivative",
@@ -6570,7 +6570,7 @@ dependencies = [
 [[package]]
 name = "reference-value-provider-service"
 version = "0.1.0"
-source = "git+https://github.com/openanolis/trustee/?rev=963d9dd830e112be7e6e5e6d22fa407bc1d0b6d3#963d9dd830e112be7e6e5e6d22fa407bc1d0b6d3"
+source = "git+https://github.com/openanolis/trustee/?rev=c7d67dc77a8a49b5b4680a22bc32a7621c7a6ae3#c7d67dc77a8a49b5b4680a22bc32a7621c7a6ae3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9292,7 +9292,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "verifier"
 version = "0.1.0"
-source = "git+https://github.com/openanolis/trustee/?rev=963d9dd830e112be7e6e5e6d22fa407bc1d0b6d3#963d9dd830e112be7e6e5e6d22fa407bc1d0b6d3"
+source = "git+https://github.com/openanolis/trustee/?rev=c7d67dc77a8a49b5b4680a22bc32a7621c7a6ae3#c7d67dc77a8a49b5b4680a22bc32a7621c7a6ae3"
 dependencies = [
  "anyhow",
  "asn1-rs",
